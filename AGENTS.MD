@@ -167,7 +167,7 @@ Any fail means the change is not done.
 
 PostHog records visits and clicks. The visit snippet is `shared/posthog.js`. `index.html` loads it with `<script src="shared/posthog.js"></script>`. `404.html` loads it with `<script src="/shared/posthog.js"></script>` because that page is served at the missing address. Each `pages/<name>/index.html` loads it with `<script src="../../shared/posthog.js"></script>`. Do not add `defer`, `async`, or `type="module"`, and do not paste a second `posthog.init`. Click handlers live in `shared/tracking.js`. Do not add a second analytics tool, and do not write the project key, host account, or dashboard names into the repo docs.
 
-When a new control is added, send a PostHog event for it in the same change. Booking links already share one event, `discovery_call_clicked`, with a `placement` property for where it was clicked. The header Blog link sends `blog_clicked` with `placement`. Follow that pattern: one event name, plus a property when the same action appears in more than one place. The newsletter form sends `newsletter_signup` with `placement` set to `footer` only after the signup is accepted. A plan buy sends `plan_checkout_started` with `plan` only after the checkout Worker accepts it. A form error sends `form_error_shown` with `placement` and `reason`, and dismissing it sends `form_error_dismissed` with the same properties. Cover the event in `tests/`.
+When a new control is added, send a PostHog event for it in the same change. Booking links already share one event, `discovery_call_clicked`, with a `placement` property for where it was clicked. The header Blog link sends `blog_clicked` with `placement`. Follow that pattern: one event name, plus a property when the same action appears in more than one place. The newsletter form sends `newsletter_signup` with `placement` set to `footer` only after the signup is accepted. A plan buy sends `plan_checkout_started` with `plan` only after the checkout Worker accepts it. The same buy also records two application metrics after the checkout request finishes: counter `checkout.started` with `plan`, and histogram `checkout.request.duration` in milliseconds with `plan` and `status`. A form error sends `form_error_shown` with `placement` and `reason`, and dismissing it sends `form_error_dismissed` with the same properties. Cover the event in `tests/`.
 
 ## Newsletter
 
@@ -181,9 +181,10 @@ The footer form is on every page. Markup is in `shared/footer.js`. `shared/newsl
 - One address can sign up 10 times per minute, counted by `CF-Connecting-IP`. The 11th POST returns 429 and does not call Resend. A missing `SIGNUP_RATE_LIMITER` binding returns 500. A Resend failure log stores the status and a short error name. It does not store the address.
 - The hidden field is `signup_hp`. If it is non-empty, the Worker returns success and does not call Resend. Do not name that field `company` or any other autofill name.
 - A contact Resend already has is treated as success.
+- `POSTHOG_PROJECT_TOKEN` in `wrangler.toml` is the same public project token as the browser snippet, not a secret. Each POST sends `signup.requests` with status `accepted`, `rate_limited`, `rejected`, `error`, or `honeypot`. A Resend call also sends histogram `signup.resend.duration` in milliseconds with status `ok`, `exists`, `error`, or `network`. The email is not a metric attribute. The send uses `ctx.waitUntil`, and a metrics failure does not change the signup response. These metrics reach PostHog only after the Worker is deployed.
 - Observability in `wrangler.toml` uses `[observability.logs]` and `[observability.issues]`. `issue_detection` is not a valid key.
 - Leave the `workers.dev` URL public. Do not put the Worker behind Cloudflare Access.
-- `tests/site.spec.js` covers the form, the posted body, and `newsletter_signup`. `tests/worker.spec.js` checks `ALLOWED_ORIGINS`, that only `signup_hp` skips Resend, the per-address cap, that a Resend error log drops the address, and that `pnpm wrangler` stays in the folder where it was run. Update both when those change.
+- `tests/site.spec.js` covers the form, the posted body, and `newsletter_signup`. `tests/worker.spec.js` checks `ALLOWED_ORIGINS`, that only `signup_hp` skips Resend, the per-address cap, that a Resend error log drops the address, that signup metrics omit the email, and that `pnpm wrangler` stays in the folder where it was run. Update both when those change.
 
 ## Checkout
 
@@ -195,7 +196,7 @@ Buying a session pack uses a second Worker in `checkout/`. The newsletter Worker
 - `STRIPE_SECRET_KEY` is the only Worker secret. Do not put it in the repo or in `checkout/wrangler.toml`. The Price IDs in that file are the live prices. A test key cannot charge them. A Buy click on the local site charges a real card. The test card 4242 is declined.
 - Sandbox testing steps are in `tests/stripe_testing.md`. That file is gitignored. Do not commit it, and do not put a coupon code in the repo.
 - After payment, Stripe sends the buyer to `/pages/paid/`. That page is not in the header. Cancel returns to `/#options`. The thank-you page is not proof of payment.
-- `tests/checkout.spec.js` covers the price lock, the promotion code box, that the starter has no checkout, and that a Stripe error log drops the address. `tests/site.spec.js` covers the buttons and `plan_checkout_started`.
+- `tests/checkout.spec.js` covers the price lock, the promotion code box, that the starter has no checkout, and that a Stripe error log drops the address. `tests/site.spec.js` covers the buttons, `plan_checkout_started`, and the checkout metrics.
 
 ## Blog
 

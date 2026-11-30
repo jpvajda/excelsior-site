@@ -4,4 +4,8 @@ posthog.init('phc_rBsdEBjNTRYq8BaQufciXduBN5MbVG7AVRmVpU3dRweS', {
   ui_host: 'https://us.posthog.com',
   defaults: '2026-05-30',
   person_profiles: 'identified_only',
+  metrics: {
+    serviceName: 'excelsior-site',
+    environment: location.hostname === 'excelsior-prt.com' ? 'production' : 'development',
+  },
 })
