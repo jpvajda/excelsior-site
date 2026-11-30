@@ -963,8 +963,10 @@ test("a plan buy starts Stripe checkout", async ({ page }) => {
     }),
   );
   await openPage(page);
+  await page.waitForFunction(() => window.posthog && window.posthog.metrics);
   await page.evaluate(() => {
     window.__checkoutEvents = [];
+    window.__checkoutMetrics = [];
     window.__assigned = "";
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
@@ -972,6 +974,28 @@ test("a plan buy starts Stripe checkout", async ({ page }) => {
         window.__checkoutEvents.push({ name, plan: properties.plan });
       }
       return capture(name, properties);
+    };
+    const metrics = window.posthog.metrics;
+    const count = metrics.count.bind(metrics);
+    const histogram = metrics.histogram.bind(metrics);
+    metrics.count = (name, value, options) => {
+      window.__checkoutMetrics.push({
+        type: "count",
+        name,
+        value,
+        attributes: options && options.attributes,
+      });
+      return count(name, value, options);
+    };
+    metrics.histogram = (name, value, options) => {
+      window.__checkoutMetrics.push({
+        type: "histogram",
+        name,
+        value,
+        unit: options && options.unit,
+        attributes: options && options.attributes,
+      });
+      return histogram(name, value, options);
     };
     window.location.assign = (url) => {
       window.__assigned = url;
@@ -998,6 +1022,18 @@ test("a plan buy starts Stripe checkout", async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => window.__assigned))
     .toBe("https://checkout.stripe.com/c/pay/cs_test");
+  const metrics = await page.evaluate(() => window.__checkoutMetrics);
+  expect(metrics.map(({ value, ...metric }) => metric)).toEqual([
+    { type: "count", name: "checkout.started", attributes: { plan: "pack-12" } },
+    {
+      type: "histogram",
+      name: "checkout.request.duration",
+      unit: "ms",
+      attributes: { plan: "pack-12", status: "200" },
+    },
+  ]);
+  expect(metrics[0].value).toBe(1);
+  expect(metrics[1].value).toBeGreaterThanOrEqual(0);
 });
 
 test("the starter has no buy button and promises a coupon code", async ({ page }) => {
@@ -1040,8 +1076,10 @@ test("a checkout failure uses the same error box", async ({ page }) => {
     }),
   );
   await openPage(page);
+  await page.waitForFunction(() => window.posthog && window.posthog.metrics);
   await page.evaluate(() => {
     window.__formErrors = [];
+    window.__checkoutMetrics = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
       if (name === "form_error_shown" || name === "form_error_dismissed") {
@@ -1053,6 +1091,26 @@ test("a checkout failure uses the same error box", async ({ page }) => {
         });
       }
       return capture(name, properties);
+    };
+    const metrics = window.posthog.metrics;
+    const count = metrics.count.bind(metrics);
+    const histogram = metrics.histogram.bind(metrics);
+    metrics.count = (name, value, options) => {
+      window.__checkoutMetrics.push({
+        type: "count",
+        name,
+        attributes: options && options.attributes,
+      });
+      return count(name, value, options);
+    };
+    metrics.histogram = (name, value, options) => {
+      window.__checkoutMetrics.push({
+        type: "histogram",
+        name,
+        unit: options && options.unit,
+        attributes: options && options.attributes,
+      });
+      return histogram(name, value, options);
     };
   });
   const form = page.locator("[data-plan-buy='pack-6']");
@@ -1069,6 +1127,15 @@ test("a checkout failure uses the same error box", async ({ page }) => {
       { name: "form_error_shown", placement: "options", reason: "checkout_failed", plan: "pack-6" },
       { name: "form_error_dismissed", placement: "options", reason: "checkout_failed", plan: "pack-6" },
     ]);
+  await expect.poll(() => page.evaluate(() => window.__checkoutMetrics)).toEqual([
+    { type: "count", name: "checkout.started", attributes: { plan: "pack-6" } },
+    {
+      type: "histogram",
+      name: "checkout.request.duration",
+      unit: "ms",
+      attributes: { plan: "pack-6", status: "502" },
+    },
+  ]);
 });
 
 test("the paid page sends the buyer to the scheduler", async ({ page }) => {

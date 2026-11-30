@@ -13,6 +13,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
+class Server(ThreadingHTTPServer):
+    # The default queue is 5. Parallel test browsers open more connections than
+    # that at once, and the extra ones are reset, so a page loses its scripts.
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class Handler(SimpleHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None):
         page = os.path.join(self.directory, "404.html")
@@ -36,7 +43,7 @@ def main():
     parser.add_argument("--bind", default="127.0.0.1")
     args = parser.parse_args()
     handler = partial(Handler, directory=ROOT)
-    server = ThreadingHTTPServer((args.bind, args.port), handler)
+    server = Server((args.bind, args.port), handler)
     print(f"Serving {ROOT} at http://{args.bind}:{args.port}")
     try:
         server.serve_forever()

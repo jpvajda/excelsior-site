@@ -1,3 +1,5 @@
+import { reportSignup } from "./metrics.js";
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function allowedOrigins(env) {
@@ -29,9 +31,13 @@ function safeErrorName(detail) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
     const allowed = allowedOrigins(env);
+    const finish = (response, outcome) => {
+      reportSignup(env, ctx, outcome);
+      return response;
+    };
 
     if (request.method === "OPTIONS") {
       if (!allowed.includes(origin)) {
@@ -53,38 +59,39 @@ export default {
     }
 
     if (!allowed.includes(origin)) {
-      return json({ ok: false }, 403, origin, allowed);
+      return finish(json({ ok: false }, 403, origin, allowed), { status: "rejected" });
     }
 
     if (!env.SIGNUP_RATE_LIMITER || typeof env.SIGNUP_RATE_LIMITER.limit !== "function") {
-      return json({ ok: false }, 500, origin, allowed);
+      return finish(json({ ok: false }, 500, origin, allowed), { status: "error" });
     }
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     const { success } = await env.SIGNUP_RATE_LIMITER.limit({ key: ip });
-    if (!success) return json({ ok: false }, 429, origin, allowed);
+    if (!success) return finish(json({ ok: false }, 429, origin, allowed), { status: "rate_limited" });
 
     let payload;
     try {
       payload = await request.json();
     } catch {
-      return json({ ok: false }, 400, origin, allowed);
+      return finish(json({ ok: false }, 400, origin, allowed), { status: "rejected" });
     }
 
     const signupHp = typeof payload.signup_hp === "string" ? payload.signup_hp.trim() : "";
     if (signupHp) {
-      return json({ ok: true }, 200, origin, allowed);
+      return finish(json({ ok: true }, 200, origin, allowed), { status: "honeypot" });
     }
 
     const email = typeof payload.email === "string" ? payload.email.trim() : "";
     if (!EMAIL.test(email) || email.length > 320) {
-      return json({ ok: false }, 400, origin, allowed);
+      return finish(json({ ok: false }, 400, origin, allowed), { status: "rejected" });
     }
 
     if (!env.RESEND_API_KEY || !env.SEGMENT_ID) {
-      return json({ ok: false }, 500, origin, allowed);
+      return finish(json({ ok: false }, 500, origin, allowed), { status: "error" });
     }
 
     let resendResponse;
+    const started = performance.now();
     try {
       resendResponse = await fetch("https://api.resend.com/contacts", {
         method: "POST",
@@ -98,16 +105,26 @@ export default {
         }),
       });
     } catch {
-      return json({ ok: false }, 502, origin, allowed);
+      return finish(json({ ok: false }, 502, origin, allowed), {
+        status: "error",
+        resend: { status: "network", ms: performance.now() - started },
+      });
     }
+    const resendMs = performance.now() - started;
 
     if (resendResponse.ok) {
-      return json({ ok: true }, 200, origin, allowed);
+      return finish(json({ ok: true }, 200, origin, allowed), {
+        status: "accepted",
+        resend: { status: "ok", ms: resendMs },
+      });
     }
 
     const detail = await resendResponse.text();
     if (resendResponse.status === 409 || detail.toLowerCase().includes("already exists")) {
-      return json({ ok: true }, 200, origin, allowed);
+      return finish(json({ ok: true }, 200, origin, allowed), {
+        status: "accepted",
+        resend: { status: "exists", ms: resendMs },
+      });
     }
 
     console.log(
@@ -116,6 +133,9 @@ export default {
         error: safeErrorName(detail),
       }),
     );
-    return json({ ok: false }, 502, origin, allowed);
+    return finish(json({ ok: false }, 502, origin, allowed), {
+      status: "error",
+      resend: { status: "error", ms: resendMs },
+    });
   },
 };

@@ -162,6 +162,147 @@ test("a resend error log drops the email", async () => {
   }
 });
 
+function executionContext() {
+  const pending = [];
+  return {
+    waitUntil(promise) {
+      pending.push(promise);
+    },
+    done() {
+      return Promise.all(pending);
+    },
+  };
+}
+
+function metricsBody(calls) {
+  const metrics = calls.filter((call) => String(call.url).includes("/i/v1/metrics"));
+  expect(metrics).toHaveLength(1);
+  expect(metrics[0].headers.Authorization).toBe("Bearer phc_test");
+  const body = JSON.parse(metrics[0].body);
+  expect(JSON.stringify(body)).not.toContain("@");
+  return body.resourceMetrics[0].scopeMetrics[0].metrics;
+}
+
+test("an accepted signup reports the request and the Resend duration", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body });
+    return new Response("{}", { status: 200 });
+  };
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+
+  try {
+    const response = await worker.fetch(post({ email: "reader@example.com", signup_hp: "" }), settings, ctx);
+    await ctx.done();
+    expect(response.status).toBe(200);
+    const metrics = metricsBody(calls);
+    expect(metrics.map((metric) => metric.name)).toEqual(["signup.requests", "signup.resend.duration"]);
+    expect(metrics[0].sum.dataPoints[0].attributes).toEqual([
+      { key: "status", value: { stringValue: "accepted" } },
+    ]);
+    const duration = metrics[1].histogram.dataPoints[0];
+    expect(metrics[1].unit).toBe("ms");
+    expect(duration.attributes).toEqual([{ key: "status", value: { stringValue: "ok" } }]);
+    expect(duration.count).toBe(1);
+    expect(duration.bucketCounts.reduce((sum, count) => sum + count, 0)).toBe(1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a honeypot signup is counted and does not time Resend", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body });
+    return new Response("{}", { status: 200 });
+  };
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+
+  try {
+    const response = await worker.fetch(
+      post({ email: "reader@example.com", signup_hp: "filled" }),
+      settings,
+      ctx,
+    );
+    await ctx.done();
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => String(call.url))).toEqual(["https://us.i.posthog.com/i/v1/metrics"]);
+    const metrics = metricsBody(calls);
+    expect(metrics.map((metric) => metric.name)).toEqual(["signup.requests"]);
+    expect(metrics[0].sum.dataPoints[0].attributes).toEqual([
+      { key: "status", value: { stringValue: "honeypot" } },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a rate limited signup is counted and does not call Resend", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body });
+    return new Response("{}", { status: 200 });
+  };
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+  settings.SIGNUP_RATE_LIMITER = limiter(0);
+
+  try {
+    const response = await worker.fetch(post({ email: "reader@example.com", signup_hp: "" }), settings, ctx);
+    await ctx.done();
+    expect(response.status).toBe(429);
+    expect(calls.map((call) => String(call.url))).toEqual(["https://us.i.posthog.com/i/v1/metrics"]);
+    const metrics = metricsBody(calls);
+    expect(metrics[0].sum.dataPoints[0].attributes).toEqual([
+      { key: "status", value: { stringValue: "rate_limited" } },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a Resend failure still reports duration and drops the email", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body });
+    return new Response(JSON.stringify({ message: "Invalid reader@example.com" }), { status: 422 });
+  };
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+
+  try {
+    const response = await worker.fetch(post({ email: "reader@example.com", signup_hp: "" }), settings, ctx);
+    await ctx.done();
+    expect(response.status).toBe(502);
+    const metrics = metricsBody(calls);
+    expect(metrics[0].sum.dataPoints[0].attributes).toEqual([
+      { key: "status", value: { stringValue: "error" } },
+    ]);
+    expect(metrics[1].histogram.dataPoints[0].attributes).toEqual([
+      { key: "status", value: { stringValue: "error" } },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("the signup metrics token matches the browser snippet", () => {
+  const toml = readFileSync("worker/wrangler.toml", "utf8");
+  const snippet = readFileSync("shared/posthog.js", "utf8");
+  const token = snippet.match(/posthog\.init\('([^']+)'/)[1];
+  expect(toml).toContain(`POSTHOG_PROJECT_TOKEN = "${token}"`);
+});
+
 test("pnpm wrangler stays in the folder where it was run", () => {
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
   expect(pkg.devDependencies.wrangler).toBeTruthy();
