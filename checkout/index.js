@@ -1,3 +1,5 @@
+import { reportLog } from "./logs.js";
+
 const STRIPE_VERSION = "2026-09-30.endive";
 const PLAN_KEYS = {
   session: "PRICE_SESSION",
@@ -33,6 +35,15 @@ function safeErrorName(detail) {
   return name.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 120);
 }
 
+function logCheckout(env, ctx, level, attributes) {
+  reportLog(env, ctx, {
+    service: "excelsior-checkout",
+    level,
+    body: "checkout session finished",
+    attributes,
+  });
+}
+
 function integrationId() {
   const letters = "abcdefghijklmnopqrstuvwxyz";
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -61,7 +72,7 @@ async function createCheckoutSession(env, params) {
   return JSON.parse(text);
 }
 
-async function createSession(request, env, origin, allowed) {
+async function createSession(request, env, ctx, origin, allowed) {
   let payload;
   try {
     payload = await request.json();
@@ -93,21 +104,32 @@ async function createSession(request, env, origin, allowed) {
     params.set("integration_identifier", integrationId());
 
     const session = await createCheckoutSession(env, params);
-    if (!session.url) return json({ ok: false }, 502, origin, allowed);
+    if (!session.url) {
+      logCheckout(env, ctx, "error", { plan, status: "no_url" });
+      return json({ ok: false }, 502, origin, allowed);
+    }
+    logCheckout(env, ctx, "info", { plan, status: "created" });
     return json({ ok: true, url: session.url }, 200, origin, allowed);
   } catch (error) {
+    const errorName = safeErrorName(String(error.detail || ""));
     console.error(
       JSON.stringify({
         stripeStatus: error.status || 0,
-        error: safeErrorName(String(error.detail || "")),
+        error: errorName,
       }),
     );
+    logCheckout(env, ctx, "error", {
+      plan,
+      status: "stripe_error",
+      stripe_status: error.status || 0,
+      error: errorName,
+    });
     return json({ ok: false }, 502, origin, allowed);
   }
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
     const allowed = allowedOrigins(env);
 
@@ -126,6 +148,6 @@ export default {
 
     if (request.method !== "POST") return json({ ok: false }, 405, origin, allowed);
     if (!allowed.includes(origin)) return json({ ok: false }, 403, origin, allowed);
-    return createSession(request, env, origin, allowed);
+    return createSession(request, env, ctx, origin, allowed);
   },
 };

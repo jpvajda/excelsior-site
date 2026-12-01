@@ -1,3 +1,4 @@
+import { reportLog } from "./logs.js";
 import { reportSignup } from "./metrics.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -18,6 +19,31 @@ function json(body, status, origin, allowed) {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
+function logSignup(env, ctx, outcome) {
+  if (!outcome) return;
+  if (outcome.resend) {
+    const status = outcome.resend.status;
+    const failed = status === "error" || status === "network";
+    reportLog(env, ctx, {
+      service: "excelsior-signup",
+      level: failed ? "error" : "info",
+      body: "signup resend finished",
+      attributes: {
+        status,
+        duration_ms: Math.round(outcome.resend.ms),
+      },
+    });
+  }
+  if (outcome.status === "honeypot" || outcome.status === "rate_limited") {
+    reportLog(env, ctx, {
+      service: "excelsior-signup",
+      level: "warn",
+      body: "signup blocked",
+      attributes: { status: outcome.status },
+    });
+  }
+}
+
 function safeErrorName(detail) {
   let name = "unknown";
   try {
@@ -36,6 +62,7 @@ export default {
     const allowed = allowedOrigins(env);
     const finish = (response, outcome) => {
       reportSignup(env, ctx, outcome);
+      logSignup(env, ctx, outcome);
       return response;
     };
 

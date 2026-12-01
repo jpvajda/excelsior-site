@@ -1,5 +1,6 @@
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { newsletterEndpoint } from "../shared/newsletter.js";
@@ -873,14 +874,21 @@ test("the newsletter error goes away when the email is cleared", async ({ page }
     }),
   );
   await openPage(page);
+  await page.waitForFunction(() => window.posthog && typeof window.posthog.captureLog === "function");
   await page.evaluate(() => {
     window.__formErrors = [];
+    window.__formLogs = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
       if (name === "form_error_shown" || name === "form_error_dismissed") {
         window.__formErrors.push({ name, placement: properties.placement, reason: properties.reason });
       }
       return capture(name, properties);
+    };
+    const captureLog = window.posthog.captureLog.bind(window.posthog);
+    window.posthog.captureLog = (record) => {
+      window.__formLogs.push(record);
+      return captureLog(record);
     };
   });
   const form = page.locator("[data-newsletter]");
@@ -902,6 +910,13 @@ test("the newsletter error goes away when the email is cleared", async ({ page }
       { name: "form_error_shown", placement: "footer", reason: "signup_failed" },
       { name: "form_error_dismissed", placement: "footer", reason: "signup_failed" },
     ]);
+  await expect.poll(() => page.evaluate(() => window.__formLogs)).toEqual([
+    {
+      body: "form error shown",
+      level: "warn",
+      attributes: { placement: "footer", reason: "signup_failed" },
+    },
+  ]);
 });
 
 test("an invalid newsletter email is not sent", async ({ page }) => {
@@ -911,14 +926,21 @@ test("an invalid newsletter email is not sent", async ({ page }) => {
     return route.abort();
   });
   await openPage(page);
+  await page.waitForFunction(() => window.posthog && typeof window.posthog.captureLog === "function");
   await page.evaluate(() => {
     window.__formErrors = [];
+    window.__formLogs = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
       if (name === "form_error_shown") {
         window.__formErrors.push({ name, placement: properties.placement, reason: properties.reason });
       }
       return capture(name, properties);
+    };
+    const captureLog = window.posthog.captureLog.bind(window.posthog);
+    window.posthog.captureLog = (record) => {
+      window.__formLogs.push(record);
+      return captureLog(record);
     };
   });
   const form = page.locator("[data-newsletter]");
@@ -943,6 +965,13 @@ test("an invalid newsletter email is not sent", async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => window.__formErrors))
     .toEqual([{ name: "form_error_shown", placement: "footer", reason: "invalid_email" }]);
+  await expect.poll(() => page.evaluate(() => window.__formLogs)).toEqual([
+    {
+      body: "form error shown",
+      level: "warn",
+      attributes: { placement: "footer", reason: "invalid_email" },
+    },
+  ]);
 });
 
 test.describe("newsletter on a phone", () => {
@@ -1103,6 +1132,12 @@ test("a checkout failure uses the same error box", async ({ page }) => {
       }
       return capture(name, properties);
     };
+    window.__formLogs = [];
+    const captureLog = window.posthog.captureLog.bind(window.posthog);
+    window.posthog.captureLog = (record) => {
+      window.__formLogs.push(record);
+      return captureLog(record);
+    };
     const metrics = window.posthog.metrics;
     const count = metrics.count.bind(metrics);
     const histogram = metrics.histogram.bind(metrics);
@@ -1138,6 +1173,13 @@ test("a checkout failure uses the same error box", async ({ page }) => {
       { name: "form_error_shown", placement: "options", reason: "checkout_failed", plan: "pack-6" },
       { name: "form_error_dismissed", placement: "options", reason: "checkout_failed", plan: "pack-6" },
     ]);
+  await expect.poll(() => page.evaluate(() => window.__formLogs)).toEqual([
+    {
+      body: "form error shown",
+      level: "warn",
+      attributes: { placement: "options", reason: "checkout_failed", plan: "pack-6" },
+    },
+  ]);
   await expect.poll(() => page.evaluate(() => window.__checkoutMetrics)).toEqual([
     { type: "count", name: "checkout.started", attributes: { plan: "pack-6" } },
     {
@@ -1150,7 +1192,14 @@ test("a checkout failure uses the same error box", async ({ page }) => {
 });
 
 test("the paid page sends the buyer to the scheduler", async ({ page }) => {
+  const logged = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().includes("/i/v1/logs"),
+  );
   await page.goto("/pages/paid/");
+  const raw = Buffer.from((await logged).postDataBuffer());
+  const text = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw).toString("utf8") : raw.toString("utf8");
+  expect(text).toContain("paid page opened");
+  expect(text).not.toMatch(/session_id|@/);
   await expect(page.locator("h1")).toHaveText("Payment received");
   await expect(page.locator("main p")).toHaveText(
     "Your payment went through. Book your discovery call so we can get started.",
@@ -2064,6 +2113,14 @@ test("prt survey returns a result without storing answers", async ({ page }) => 
       }
       return capture(name, properties);
     };
+    window.__formLogs = [];
+    if (typeof window.posthog.captureLog === "function") {
+      const captureLog = window.posthog.captureLog.bind(window.posthog);
+      window.posthog.captureLog = (record) => {
+        window.__formLogs.push(record);
+        return captureLog(record);
+      };
+    }
   });
 
   await expect(page.getByRole("radio", { name: "N/A", exact: true })).toHaveCount(1);
@@ -2077,6 +2134,7 @@ test("prt survey returns a result without storing answers", async ({ page }) => 
   await expect.poll(() => page.evaluate(() => window.__fitEvents)).toEqual([
     { name: "form_error_shown", placement: "prt-survey", reason: "incomplete" },
   ]);
+  await expect.poll(() => page.evaluate(() => window.__formLogs)).toEqual([]);
 
   await questions.nth(QUESTIONS.length - 1).getByRole("radio", { name: "No", exact: true }).check();
   await page.getByRole("button", { name: "See my result" }).click();
