@@ -245,6 +245,8 @@ test("the visit snippet enables PostHog logs for this site", async ({ page }) =>
   const snippet = readFileSync("shared/posthog.js", "utf8");
   expect(snippet).toContain("serviceName: 'excelsior-site'");
   expect(snippet).not.toContain("captureConsoleLogs");
+  expect(snippet).toContain("excelsior-signup.john-vajda.workers.dev");
+  expect(snippet).toContain("excelsior-checkout.john-vajda.workers.dev");
 
   await page.goto("/");
   await page.waitForFunction(
@@ -859,6 +861,7 @@ test("a valid newsletter email is sent and recorded", async ({ page }) => {
     email: "reader@example.com",
     signup_hp: "",
   });
+  expect(request.headers()["traceparent"]).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
   await expect(form.locator("[data-newsletter-status]")).toHaveText("You're signed up.");
   await expect
     .poll(() => page.evaluate(() => window.__newsletterEvents))
@@ -1056,6 +1059,7 @@ test("a plan buy starts Stripe checkout", async ({ page }) => {
     plan: "pack-12",
     checkout_hp: "",
   });
+  expect(request.headers()["traceparent"]).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
   await expect
     .poll(() => page.evaluate(() => window.__checkoutEvents))
     .toEqual([{ name: "plan_checkout_started", plan: "pack-12" }]);
@@ -2386,7 +2390,7 @@ test("files live in the documented folders", async () => {
   expect(
     list("shared").map((entry) => entry.name).sort(),
     "shared/ holds only code used by every page",
-  ).toEqual(["footer.js", "form-error.js", "header.js", "menu.js", "newsletter.js", "posthog.js", "promo-banner.js", "tracking.js"]);
+  ).toEqual(["footer.js", "form-error.js", "header.js", "menu.js", "newsletter.js", "posthog.js", "promo-banner.js", "tracing.js", "tracking.js"]);
 
   const pageFolders = list("pages");
   expect(pageFolders.filter((entry) => entry.isFile()), "pages/ holds only page folders").toEqual([]);

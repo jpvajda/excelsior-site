@@ -99,4 +99,12 @@ The option cards post to the Cloudflare Worker in `checkout/`. The Stripe secret
 
 ## Instrumentation
 
-[PostHog](https://posthog.com) records page views, clicks, and booking clicks. The snippet is `shared/posthog.js`, loaded from each HTML page. A plan buy sends `plan_checkout_started` with the plan name. A form error sends `form_error_shown`, and closing it sends `form_error_dismissed`. Opening a post from the blog list, or a discovery call or PRT survey link inside a post, sends the existing click event with that post's slug.
+[PostHog](https://posthog.com) records visits, clicks, metrics, logs, and traces. The browser snippet is `shared/posthog.js`, loaded from each HTML page. Worker metrics, logs, and traces are sent from `worker/` and `checkout/`. They show up only after that Worker is deployed. Pushing the site does not update them.
+
+Clicks stay events. A booking link sends `discovery_call_clicked`. The newsletter form sends `newsletter_signup` after the signup is accepted. A plan buy sends `plan_checkout_started` with the plan name. A form error sends `form_error_shown`, and closing it sends `form_error_dismissed`. Opening a post from the blog list, or a discovery call or PRT survey link inside a post, sends the existing click event with that post's slug.
+
+Metrics come from the Workers after the request finishes. Signup sends the counter `signup.requests` and the histogram `signup.resend.duration`. Checkout sends `checkout.started` and `checkout.request.duration`. The email, card, and Stripe session id are not included.
+
+Logs name the integration, not the visitor. The signup Worker logs `signup resend finished` and `signup blocked`. The checkout Worker logs `checkout session finished`. The browser logs `form error shown` for a signup, email, or checkout failure, and `paid page opened` when Stripe returns the buyer to `/pages/paid/`.
+
+A newsletter signup and a Buy each start one trace in the browser (`shared/tracing.js`). The signup Worker continues it as `POST /signup` and `resend`. The checkout Worker continues it as `POST /checkout` and `stripe`.

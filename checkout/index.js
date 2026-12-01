@@ -1,4 +1,5 @@
 import { reportLog } from "./logs.js";
+import { beginTrace, reportTrace } from "./traces.js";
 
 const STRIPE_VERSION = "2026-09-30.endive";
 const PLAN_KEYS = {
@@ -33,6 +34,34 @@ function safeErrorName(detail) {
     name = "unknown";
   }
   return name.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 120);
+}
+
+function traceCheckout(env, ctx, trace, details) {
+  const end = Date.now();
+  const spans = [
+    {
+      name: "POST /checkout",
+      spanId: trace.spanId,
+      parentSpanId: trace.parentSpanId,
+      kind: "server",
+      startMs: trace.started,
+      endMs: end,
+      attributes: { status: details.status, plan: details.plan },
+      error: details.status === "stripe_error" || details.status === "no_url" || details.status === "error",
+    },
+  ];
+  if (details.stripeMs !== undefined) {
+    spans.push({
+      name: "stripe",
+      parentSpanId: trace.spanId,
+      kind: "client",
+      startMs: Math.max(trace.started, end - Math.round(details.stripeMs)),
+      endMs: end,
+      attributes: { status: details.status, plan: details.plan },
+      error: details.status !== "created",
+    });
+  }
+  reportTrace(env, ctx, "excelsior-checkout", trace, spans);
 }
 
 function logCheckout(env, ctx, level, attributes) {
@@ -73,26 +102,33 @@ async function createCheckoutSession(env, params) {
 }
 
 async function createSession(request, env, ctx, origin, allowed) {
+  const trace = beginTrace(request);
+  const done = (response, details) => {
+    traceCheckout(env, ctx, trace, details);
+    return response;
+  };
+
   let payload;
   try {
     payload = await request.json();
   } catch {
-    return json({ ok: false }, 400, origin, allowed);
+    return done(json({ ok: false }, 400, origin, allowed), { status: "rejected" });
   }
 
   const checkoutHp = typeof payload.checkout_hp === "string" ? payload.checkout_hp.trim() : "";
   if (checkoutHp) {
-    return json({ ok: true, url: env.SUCCESS_URL }, 200, origin, allowed);
+    return done(json({ ok: true, url: env.SUCCESS_URL }, 200, origin, allowed), { status: "honeypot" });
   }
 
   const plan = typeof payload.plan === "string" ? payload.plan : "";
   const priceId = env[PLAN_KEYS[plan]];
-  if (!priceId) return json({ ok: false }, 400, origin, allowed);
+  if (!priceId) return done(json({ ok: false }, 400, origin, allowed), { status: "rejected" });
 
   if (!env.STRIPE_SECRET_KEY || !env.SUCCESS_URL || !env.CANCEL_URL) {
-    return json({ ok: false }, 500, origin, allowed);
+    return done(json({ ok: false }, 500, origin, allowed), { status: "error", plan });
   }
 
+  const started = Date.now();
   try {
     const params = new URLSearchParams();
     params.set("mode", "payment");
@@ -104,12 +140,13 @@ async function createSession(request, env, ctx, origin, allowed) {
     params.set("integration_identifier", integrationId());
 
     const session = await createCheckoutSession(env, params);
+    const stripeMs = Date.now() - started;
     if (!session.url) {
       logCheckout(env, ctx, "error", { plan, status: "no_url" });
-      return json({ ok: false }, 502, origin, allowed);
+      return done(json({ ok: false }, 502, origin, allowed), { status: "no_url", plan, stripeMs });
     }
     logCheckout(env, ctx, "info", { plan, status: "created" });
-    return json({ ok: true, url: session.url }, 200, origin, allowed);
+    return done(json({ ok: true, url: session.url }, 200, origin, allowed), { status: "created", plan, stripeMs });
   } catch (error) {
     const errorName = safeErrorName(String(error.detail || ""));
     console.error(
@@ -124,7 +161,11 @@ async function createSession(request, env, ctx, origin, allowed) {
       stripe_status: error.status || 0,
       error: errorName,
     });
-    return json({ ok: false }, 502, origin, allowed);
+    return done(json({ ok: false }, 502, origin, allowed), {
+      status: "stripe_error",
+      plan,
+      stripeMs: Date.now() - started,
+    });
   }
 }
 
@@ -140,7 +181,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": origin,
           "Access-Control-Allow-Methods": "POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Headers": "Content-Type, traceparent, X-POSTHOG-DISTINCT-ID, X-POSTHOG-SESSION-ID, X-POSTHOG-WINDOW-ID",
           Vary: "Origin",
         },
       });
