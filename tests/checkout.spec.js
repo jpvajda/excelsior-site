@@ -120,6 +120,16 @@ function executionContext() {
   };
 }
 
+function exceptionEvent(calls) {
+  const events = calls.filter((call) => String(call.url).includes("/i/v0/e/"));
+  expect(events).toHaveLength(1);
+  const body = JSON.parse(events[0].body);
+  expect(JSON.stringify(body)).not.toContain("@");
+  expect(body.api_key).toBe("phc_test");
+  expect(body.event).toBe("$exception");
+  return body;
+}
+
 function logRecord(calls) {
   const logs = calls.filter((call) => String(call.url).includes("/i/v1/logs"));
   expect(logs).toHaveLength(1);
@@ -164,6 +174,11 @@ test("a stripe error log drops the email", async () => {
       { key: "stripe_status", value: { doubleValue: 400 } },
       { key: "error", value: { stringValue: "No such customer [email]" } },
     ]);
+    const exception = exceptionEvent(calls);
+    expect(exception.distinct_id).toBe("excelsior-checkout");
+    expect(exception.properties.$exception_fingerprint).toBe("checkout-stripe");
+    expect(exception.properties.$exception_list[0].value).toBe("stripe request failed");
+    expect(exception.properties.error).toBe("No such customer [email]");
   } finally {
     console.error = originalError;
     globalThis.fetch = originalFetch;
@@ -190,6 +205,7 @@ test("a checkout logs the Stripe result", async () => {
       { key: "status", value: { stringValue: "created" } },
     ]);
     expect(logRecord(calls).severityText).toBe("INFO");
+    expect(calls.filter((call) => String(call.url).includes("/i/v0/e/"))).toHaveLength(0);
     expect(JSON.stringify(calls)).not.toContain("cs_test");
 
     calls.length = 0;
@@ -205,6 +221,7 @@ test("a checkout logs the Stripe result", async () => {
       { key: "plan", value: { stringValue: "pack-12" } },
       { key: "status", value: { stringValue: "no_url" } },
     ]);
+    expect(exceptionEvent(calls).properties.status).toBe("no_url");
   } finally {
     globalThis.fetch = originalFetch;
   }

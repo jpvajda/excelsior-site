@@ -185,6 +185,16 @@ function metricsBody(calls) {
   return body.resourceMetrics[0].scopeMetrics[0].metrics;
 }
 
+function exceptionEvent(calls) {
+  const events = calls.filter((call) => String(call.url).includes("/i/v0/e/"));
+  expect(events).toHaveLength(1);
+  const body = JSON.parse(events[0].body);
+  expect(JSON.stringify(body)).not.toContain("@");
+  expect(body.api_key).toBe("phc_test");
+  expect(body.event).toBe("$exception");
+  return body;
+}
+
 function logRecord(calls) {
   const logs = calls.filter((call) => String(call.url).includes("/i/v1/logs"));
   expect(logs).toHaveLength(1);
@@ -224,6 +234,7 @@ test("an accepted signup reports the request and the Resend duration", async () 
     expect(duration.count).toBe(1);
     expect(duration.bucketCounts.reduce((sum, count) => sum + count, 0)).toBe(1);
     const record = logRecord(calls);
+    expect(calls.filter((call) => String(call.url).includes("/i/v0/e/"))).toHaveLength(0);
     expect(record.severityText).toBe("INFO");
     expect(record.body).toEqual({ stringValue: "signup resend finished" });
     expect(record.attributes).toContainEqual({ key: "status", value: { stringValue: "ok" } });
@@ -331,6 +342,11 @@ test("a Resend failure still reports duration and drops the email", async () => 
     expect(record.severityText).toBe("ERROR");
     expect(record.body).toEqual({ stringValue: "signup resend finished" });
     expect(record.attributes).toContainEqual({ key: "status", value: { stringValue: "error" } });
+    const exception = exceptionEvent(calls);
+    expect(exception.distinct_id).toBe("excelsior-signup");
+    expect(exception.properties.$exception_fingerprint).toBe("signup-resend");
+    expect(exception.properties.$exception_list[0].value).toBe("resend request failed");
+    expect(exception.properties.status).toBe("error");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -368,6 +384,7 @@ test("an existing contact and a network failure are logged without the email", a
     const record = logRecord(calls);
     expect(record.severityText).toBe("ERROR");
     expect(record.attributes).toContainEqual({ key: "status", value: { stringValue: "network" } });
+    expect(exceptionEvent(calls).properties.status).toBe("network");
   } finally {
     globalThis.fetch = originalFetch;
   }

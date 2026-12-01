@@ -152,6 +152,18 @@ export function trackFormErrorShown({ placement, reason, plan } = {}) {
     level: "warn",
     attributes,
   });
+  captureFormException({ placement, reason, plan });
+}
+
+const exceptionReasons = new Set(["signup_failed", "checkout_failed"]);
+
+function captureFormException({ placement, reason, plan }) {
+  if (!exceptionReasons.has(reason) || typeof window.posthog.captureException !== "function") return;
+  const error = new Error(reason);
+  error.name = "FormError";
+  const properties = { placement, reason };
+  if (plan) properties.plan = plan;
+  window.posthog.captureException(error, properties);
 }
 
 export function trackPaidPageOpened() {

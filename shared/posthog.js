@@ -12,6 +12,11 @@ posthog.init('phc_rBsdEBjNTRYq8BaQufciXduBN5MbVG7AVRmVpU3dRweS', {
     serviceName: 'excelsior-site',
     environment: location.hostname === 'excelsior-prt.com' ? 'production' : 'development',
   },
+  capture_exceptions: {
+    capture_unhandled_errors: true,
+    capture_unhandled_rejections: true,
+    capture_console_errors: false,
+  },
   tracing_headers: [
     'excelsior-signup.john-vajda.workers.dev',
     'excelsior-checkout.john-vajda.workers.dev',
