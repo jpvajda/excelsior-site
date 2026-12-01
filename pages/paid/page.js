@@ -2,7 +2,7 @@ import { Header } from "../../shared/header.js";
 import { PromoBanner } from "../../shared/promo-banner.js";
 import { Footer } from "../../shared/footer.js";
 import { bindMenu } from "../../shared/menu.js";
-import { bindTracking } from "../../shared/tracking.js";
+import { bindTracking, trackPaidPageOpened } from "../../shared/tracking.js";
 import { bindNewsletter } from "../../shared/newsletter.js";
 import { Paid } from "./paid.js";
 
@@ -15,3 +15,4 @@ app.innerHTML = [PromoBanner("paid"), Header("paid"), `<main id="top">${Paid()}<
 bindMenu();
 bindTracking();
 bindNewsletter();
+trackPaidPageOpened();

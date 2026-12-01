@@ -183,6 +183,19 @@ function metricsBody(calls) {
   return body.resourceMetrics[0].scopeMetrics[0].metrics;
 }
 
+function logRecord(calls) {
+  const logs = calls.filter((call) => String(call.url).includes("/i/v1/logs"));
+  expect(logs).toHaveLength(1);
+  expect(logs[0].headers.Authorization).toBe("Bearer phc_test");
+  const body = JSON.parse(logs[0].body);
+  expect(JSON.stringify(body)).not.toContain("@");
+  expect(body.resourceLogs[0].resource.attributes).toEqual([
+    { key: "service.name", value: { stringValue: "excelsior-signup" } },
+    { key: "deployment.environment", value: { stringValue: "production" } },
+  ]);
+  return body.resourceLogs[0].scopeLogs[0].logRecords[0];
+}
+
 test("an accepted signup reports the request and the Resend duration", async () => {
   const calls = [];
   const originalFetch = globalThis.fetch;
@@ -208,6 +221,11 @@ test("an accepted signup reports the request and the Resend duration", async () 
     expect(duration.attributes).toEqual([{ key: "status", value: { stringValue: "ok" } }]);
     expect(duration.count).toBe(1);
     expect(duration.bucketCounts.reduce((sum, count) => sum + count, 0)).toBe(1);
+    const record = logRecord(calls);
+    expect(record.severityText).toBe("INFO");
+    expect(record.body).toEqual({ stringValue: "signup resend finished" });
+    expect(record.attributes).toContainEqual({ key: "status", value: { stringValue: "ok" } });
+    expect(record.attributes.find((item) => item.key === "duration_ms").value.doubleValue).toBeGreaterThanOrEqual(0);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -232,12 +250,19 @@ test("a honeypot signup is counted and does not time Resend", async () => {
     );
     await ctx.done();
     expect(response.status).toBe(200);
-    expect(calls.map((call) => String(call.url))).toEqual(["https://us.i.posthog.com/i/v1/metrics"]);
+    expect(calls.map((call) => String(call.url))).toEqual([
+      "https://us.i.posthog.com/i/v1/metrics",
+      "https://us.i.posthog.com/i/v1/logs",
+    ]);
     const metrics = metricsBody(calls);
     expect(metrics.map((metric) => metric.name)).toEqual(["signup.requests"]);
     expect(metrics[0].sum.dataPoints[0].attributes).toEqual([
       { key: "status", value: { stringValue: "honeypot" } },
     ]);
+    const record = logRecord(calls);
+    expect(record.severityText).toBe("WARN");
+    expect(record.body).toEqual({ stringValue: "signup blocked" });
+    expect(record.attributes).toEqual([{ key: "status", value: { stringValue: "honeypot" } }]);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -259,11 +284,18 @@ test("a rate limited signup is counted and does not call Resend", async () => {
     const response = await worker.fetch(post({ email: "reader@example.com", signup_hp: "" }), settings, ctx);
     await ctx.done();
     expect(response.status).toBe(429);
-    expect(calls.map((call) => String(call.url))).toEqual(["https://us.i.posthog.com/i/v1/metrics"]);
+    expect(calls.map((call) => String(call.url))).toEqual([
+      "https://us.i.posthog.com/i/v1/metrics",
+      "https://us.i.posthog.com/i/v1/logs",
+    ]);
     const metrics = metricsBody(calls);
     expect(metrics[0].sum.dataPoints[0].attributes).toEqual([
       { key: "status", value: { stringValue: "rate_limited" } },
     ]);
+    const record = logRecord(calls);
+    expect(record.severityText).toBe("WARN");
+    expect(record.body).toEqual({ stringValue: "signup blocked" });
+    expect(record.attributes).toEqual([{ key: "status", value: { stringValue: "rate_limited" } }]);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -291,6 +323,47 @@ test("a Resend failure still reports duration and drops the email", async () => 
     expect(metrics[1].histogram.dataPoints[0].attributes).toEqual([
       { key: "status", value: { stringValue: "error" } },
     ]);
+    const record = logRecord(calls);
+    expect(record.severityText).toBe("ERROR");
+    expect(record.body).toEqual({ stringValue: "signup resend finished" });
+    expect(record.attributes).toContainEqual({ key: "status", value: { stringValue: "error" } });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("an existing contact and a network failure are logged without the email", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, headers: init?.headers, body: init?.body });
+    if (String(url).includes("api.resend.com")) {
+      return new Response(JSON.stringify({ message: "Contact reader@example.com already exists" }), { status: 409 });
+    }
+    return new Response("{}", { status: 200 });
+  };
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+
+  try {
+    const exists = await worker.fetch(post({ email: "reader@example.com", signup_hp: "" }), settings, ctx);
+    await ctx.done();
+    expect(exists.status).toBe(200);
+    expect(logRecord(calls).attributes).toContainEqual({ key: "status", value: { stringValue: "exists" } });
+
+    calls.length = 0;
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url, headers: init?.headers, body: init?.body });
+      if (String(url).includes("api.resend.com")) throw new Error("socket");
+      return new Response("{}", { status: 200 });
+    };
+    const failed = await worker.fetch(post({ email: "reader@example.com", signup_hp: "" }, "203.0.113.11"), settings, ctx);
+    await ctx.done();
+    expect(failed.status).toBe(502);
+    const record = logRecord(calls);
+    expect(record.severityText).toBe("ERROR");
+    expect(record.attributes).toContainEqual({ key: "status", value: { stringValue: "network" } });
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -137,11 +137,29 @@ export function trackPrtSurveyCompleted(band) {
   window.posthog.capture("prt_survey_completed", { band });
 }
 
+const loggedFormErrors = new Set(["signup_failed", "invalid_email", "checkout_failed"]);
+
 export function trackFormErrorShown({ placement, reason, plan } = {}) {
   if (!window.posthog) return;
   const properties = { placement, reason };
   if (plan) properties.plan = plan;
   window.posthog.capture("form_error_shown", properties);
+  if (!loggedFormErrors.has(reason) || typeof window.posthog.captureLog !== "function") return;
+  const attributes = { placement, reason };
+  if (plan) attributes.plan = plan;
+  window.posthog.captureLog({
+    body: "form error shown",
+    level: "warn",
+    attributes,
+  });
+}
+
+export function trackPaidPageOpened() {
+  if (!window.posthog || typeof window.posthog.captureLog !== "function") return;
+  window.posthog.captureLog({
+    body: "paid page opened",
+    level: "info",
+  });
 }
 
 export function trackFormErrorDismissed({ placement, reason, plan } = {}) {

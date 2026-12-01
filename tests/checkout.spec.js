@@ -106,26 +106,112 @@ test("each plan opens Stripe checkout with a promotion code box", async () => {
   }
 });
 
+function executionContext() {
+  const pending = [];
+  return {
+    waitUntil(promise) {
+      pending.push(promise);
+    },
+    done() {
+      return Promise.all(pending);
+    },
+  };
+}
+
+function logRecord(calls) {
+  const logs = calls.filter((call) => String(call.url).includes("/i/v1/logs"));
+  expect(logs).toHaveLength(1);
+  const body = JSON.parse(logs[0].body);
+  expect(JSON.stringify(body)).not.toContain("@");
+  expect(body.resourceLogs[0].resource.attributes).toEqual([
+    { key: "service.name", value: { stringValue: "excelsior-checkout" } },
+    { key: "deployment.environment", value: { stringValue: "production" } },
+  ]);
+  return body.resourceLogs[0].scopeLogs[0].logRecords[0];
+}
+
 test("a stripe error log drops the email", async () => {
   const logs = [];
+  const calls = [];
   const originalError = console.error;
   const originalFetch = globalThis.fetch;
+  const ctx = executionContext();
   console.error = (line) => logs.push(String(line));
-  globalThis.fetch = async () =>
-    new Response(JSON.stringify({ error: { message: "No such customer buyer@example.com" } }), {
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: init?.headers, body: init?.body || "" });
+    return new Response(JSON.stringify({ error: { message: "No such customer buyer@example.com" } }), {
       status: 400,
     });
+  };
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
 
   try {
-    const response = await worker.fetch(post({ plan: "session", checkout_hp: "" }), env());
+    const response = await worker.fetch(post({ plan: "session", checkout_hp: "" }), settings, ctx);
+    await ctx.done();
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ ok: false });
     expect(logs.join("")).not.toContain("@");
     expect(logs.join("")).toContain("400");
+    const record = logRecord(calls);
+    expect(record.severityText).toBe("ERROR");
+    expect(record.body).toEqual({ stringValue: "checkout session finished" });
+    expect(record.attributes).toEqual([
+      { key: "plan", value: { stringValue: "session" } },
+      { key: "status", value: { stringValue: "stripe_error" } },
+      { key: "stripe_status", value: { doubleValue: 400 } },
+      { key: "error", value: { stringValue: "No such customer [email]" } },
+    ]);
   } finally {
     console.error = originalError;
     globalThis.fetch = originalFetch;
   }
+});
+
+test("a checkout logs the Stripe result", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+
+  try {
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), headers: init?.headers, body: init?.body || "" });
+      return new Response(JSON.stringify({ url: "https://checkout.stripe.com/c/pay/cs_test" }), { status: 200 });
+    };
+    const created = await worker.fetch(post({ plan: "pack-6", checkout_hp: "" }), settings, ctx);
+    await ctx.done();
+    expect(created.status).toBe(200);
+    expect(logRecord(calls).attributes).toEqual([
+      { key: "plan", value: { stringValue: "pack-6" } },
+      { key: "status", value: { stringValue: "created" } },
+    ]);
+    expect(logRecord(calls).severityText).toBe("INFO");
+    expect(JSON.stringify(calls)).not.toContain("cs_test");
+
+    calls.length = 0;
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), headers: init?.headers, body: init?.body || "" });
+      return new Response(JSON.stringify({ id: "cs_test" }), { status: 200 });
+    };
+    const missing = await worker.fetch(post({ plan: "pack-12", checkout_hp: "" }), settings, ctx);
+    await ctx.done();
+    expect(missing.status).toBe(502);
+    expect(logRecord(calls).severityText).toBe("ERROR");
+    expect(logRecord(calls).attributes).toEqual([
+      { key: "plan", value: { stringValue: "pack-12" } },
+      { key: "status", value: { stringValue: "no_url" } },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("the checkout logs token matches the browser snippet", () => {
+  const snippet = readFileSync("shared/posthog.js", "utf8");
+  const token = snippet.match(/posthog\.init\('([^']+)'/)[1];
+  expect(readFileSync("checkout/wrangler.toml", "utf8")).toContain(`POSTHOG_PROJECT_TOKEN = "${token}"`);
 });
 
 test("the starter session has no checkout", async () => {
