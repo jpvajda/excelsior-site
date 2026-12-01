@@ -240,6 +240,17 @@ test("analytics snippet sends visits through the reverse proxy", async ({ page }
   expect((await hit).url()).toContain("e.excelsior-prt.com");
 });
 
+test("the visit snippet enables PostHog logs for this site", async ({ page }) => {
+  const snippet = readFileSync("shared/posthog.js", "utf8");
+  expect(snippet).toContain("serviceName: 'excelsior-site'");
+  expect(snippet).not.toContain("captureConsoleLogs");
+
+  await page.goto("/");
+  await page.waitForFunction(
+    () => window.posthog && window.posthog.logger && typeof window.posthog.logger.info === "function",
+  );
+});
+
 test("booking links record which spot was clicked", async ({ page }) => {
   await openPage(page);
   await watchDiscoveryClicks(page);
