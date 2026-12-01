@@ -1,5 +1,6 @@
 import { reportLog } from "./logs.js";
 import { reportSignup } from "./metrics.js";
+import { beginTrace, reportTrace } from "./traces.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -44,6 +45,35 @@ function logSignup(env, ctx, outcome) {
   }
 }
 
+function traceSignup(env, ctx, trace, outcome) {
+  const end = Date.now();
+  const spans = [
+    {
+      name: "POST /signup",
+      spanId: trace.spanId,
+      parentSpanId: trace.parentSpanId,
+      kind: "server",
+      startMs: trace.started,
+      endMs: end,
+      attributes: { status: outcome.status },
+      error: outcome.status === "error",
+    },
+  ];
+  if (outcome.resend) {
+    const failed = outcome.resend.status === "error" || outcome.resend.status === "network";
+    spans.push({
+      name: "resend",
+      parentSpanId: trace.spanId,
+      kind: "client",
+      startMs: Math.max(trace.started, end - Math.round(outcome.resend.ms)),
+      endMs: end,
+      attributes: { status: outcome.resend.status },
+      error: failed,
+    });
+  }
+  reportTrace(env, ctx, "excelsior-signup", trace, spans);
+}
+
 function safeErrorName(detail) {
   let name = "unknown";
   try {
@@ -60,9 +90,11 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
     const allowed = allowedOrigins(env);
+    const trace = beginTrace(request);
     const finish = (response, outcome) => {
       reportSignup(env, ctx, outcome);
       logSignup(env, ctx, outcome);
+      traceSignup(env, ctx, trace, outcome);
       return response;
     };
 
@@ -75,7 +107,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": origin,
           "Access-Control-Allow-Methods": "POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Headers": "Content-Type, traceparent, X-POSTHOG-DISTINCT-ID, X-POSTHOG-SESSION-ID, X-POSTHOG-WINDOW-ID",
           Vary: "Origin",
         },
       });

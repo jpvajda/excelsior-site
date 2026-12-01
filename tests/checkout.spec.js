@@ -46,6 +46,8 @@ test("local and production pages can call the checkout worker", async () => {
     );
     expect(response.status).toBe(204);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+    expect(response.headers.get("Access-Control-Allow-Headers")).toContain("traceparent");
+    expect(response.headers.get("Access-Control-Allow-Headers")).toContain("X-POSTHOG-WINDOW-ID");
   }
 });
 
@@ -203,6 +205,52 @@ test("a checkout logs the Stripe result", async () => {
       { key: "plan", value: { stringValue: "pack-12" } },
       { key: "status", value: { stringValue: "no_url" } },
     ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a checkout trace continues the browser traceparent", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+  const traceId = "cccccccccccccccccccccccccccccccc";
+  const parentSpanId = "dddddddddddddddd";
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: init?.body || "" });
+    return new Response(JSON.stringify({ url: "https://checkout.stripe.com/c/pay/cs_test" }), { status: 200 });
+  };
+
+  try {
+    const response = await worker.fetch(
+      new Request("https://checkout.test/", {
+        method: "POST",
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+          traceparent: `00-${traceId}-${parentSpanId}-01`,
+          "X-POSTHOG-SESSION-ID": "session-2",
+        },
+        body: JSON.stringify({ plan: "pack-12", checkout_hp: "" }),
+      }),
+      settings,
+      ctx,
+    );
+    await ctx.done();
+    expect(response.status).toBe(200);
+    const traces = calls.filter((call) => String(call.url).includes("/i/v1/traces"));
+    expect(traces).toHaveLength(1);
+    const spans = JSON.parse(traces[0].body).resourceSpans[0].scopeSpans[0].spans;
+    expect(spans.map((span) => span.name)).toEqual(["POST /checkout", "stripe"]);
+    expect(spans[0].traceId).toBe(traceId);
+    expect(spans[0].parentSpanId).toBe(parentSpanId);
+    expect(spans[1].parentSpanId).toBe(spans[0].spanId);
+    expect(spans[0].attributes).toContainEqual({ key: "plan", value: { stringValue: "pack-12" } });
+    expect(spans[0].attributes).toContainEqual({ key: "status", value: { stringValue: "created" } });
+    expect(JSON.stringify(spans)).not.toContain("cs_test");
+    expect(spans[0].attributes).toContainEqual({ key: "sessionId", value: { stringValue: "session-2" } });
   } finally {
     globalThis.fetch = originalFetch;
   }

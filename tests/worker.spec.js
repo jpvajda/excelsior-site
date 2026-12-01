@@ -62,6 +62,8 @@ test("local and production pages can call the signup worker", async () => {
     );
     expect(response.status).toBe(204);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+    expect(response.headers.get("Access-Control-Allow-Headers")).toContain("traceparent");
+    expect(response.headers.get("Access-Control-Allow-Headers")).toContain("X-POSTHOG-WINDOW-ID");
   }
 
   const blocked = await worker.fetch(
@@ -253,6 +255,7 @@ test("a honeypot signup is counted and does not time Resend", async () => {
     expect(calls.map((call) => String(call.url))).toEqual([
       "https://us.i.posthog.com/i/v1/metrics",
       "https://us.i.posthog.com/i/v1/logs",
+      "https://us.i.posthog.com/i/v1/traces",
     ]);
     const metrics = metricsBody(calls);
     expect(metrics.map((metric) => metric.name)).toEqual(["signup.requests"]);
@@ -287,6 +290,7 @@ test("a rate limited signup is counted and does not call Resend", async () => {
     expect(calls.map((call) => String(call.url))).toEqual([
       "https://us.i.posthog.com/i/v1/metrics",
       "https://us.i.posthog.com/i/v1/logs",
+      "https://us.i.posthog.com/i/v1/traces",
     ]);
     const metrics = metricsBody(calls);
     expect(metrics[0].sum.dataPoints[0].attributes).toEqual([
@@ -364,6 +368,57 @@ test("an existing contact and a network failure are logged without the email", a
     const record = logRecord(calls);
     expect(record.severityText).toBe("ERROR");
     expect(record.attributes).toContainEqual({ key: "status", value: { stringValue: "network" } });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a signup trace continues the browser traceparent", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: init?.body });
+    if (String(url).includes("api.resend.com")) return new Response("{}", { status: 200 });
+    return new Response("{}", { status: 200 });
+  };
+  const ctx = executionContext();
+  const settings = env();
+  settings.POSTHOG_PROJECT_TOKEN = "phc_test";
+  const traceId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const parentSpanId = "bbbbbbbbbbbbbbbb";
+
+  try {
+    const response = await worker.fetch(
+      new Request("https://signup.test/", {
+        method: "POST",
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "203.0.113.20",
+          traceparent: `00-${traceId}-${parentSpanId}-01`,
+          "X-POSTHOG-DISTINCT-ID": "reader@example.com",
+          "X-POSTHOG-SESSION-ID": "session-1",
+        },
+        body: JSON.stringify({ email: "reader@example.com", signup_hp: "" }),
+      }),
+      settings,
+      ctx,
+    );
+    await ctx.done();
+    expect(response.status).toBe(200);
+    const traces = calls.filter((call) => call.url.includes("/i/v1/traces"));
+    expect(traces).toHaveLength(1);
+    const body = JSON.parse(traces[0].body);
+    expect(JSON.stringify(body)).not.toContain("@");
+    const spans = body.resourceSpans[0].scopeSpans[0].spans;
+    expect(spans.map((span) => span.name)).toEqual(["POST /signup", "resend"]);
+    expect(spans[0].traceId).toBe(traceId);
+    expect(spans[0].parentSpanId).toBe(parentSpanId);
+    expect(spans[1].parentSpanId).toBe(spans[0].spanId);
+    expect(spans[1].traceId).toBe(traceId);
+    expect(spans[0].attributes).toContainEqual({ key: "sessionId", value: { stringValue: "session-1" } });
+    expect(spans[0].attributes).toContainEqual({ key: "status", value: { stringValue: "accepted" } });
+    expect(JSON.stringify(spans[0].attributes)).not.toContain("posthogDistinctId");
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -1,4 +1,5 @@
 import { clearFormStatus, showFormError } from "../../shared/form-error.js";
+import { startTrace } from "../../shared/tracing.js";
 import { trackPlanCheckout } from "../../shared/tracking.js";
 
 export const checkoutEndpoint = "https://excelsior-checkout.john-vajda.workers.dev";
@@ -36,12 +37,14 @@ export function bindCheckout() {
       button.disabled = true;
 
       const started = performance.now();
+      const trace = startTrace("checkout", { plan: plans.has(plan) ? plan : "unknown" });
       let outcome = "network";
+      let traceStatus = "error";
       let responded = false;
       try {
         const response = await fetch(checkoutEndpoint, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...trace.headers },
           body: JSON.stringify({ plan, checkout_hp: checkoutHp }),
         });
         responded = true;
@@ -64,6 +67,7 @@ export function bindCheckout() {
           });
           return;
         }
+        traceStatus = "ok";
         trackPlanCheckout(plan);
         if (typeof window.followCheckout === "function") window.followCheckout(body.url);
         else window.location.assign(body.url);
@@ -75,6 +79,7 @@ export function bindCheckout() {
           plan,
         });
       } finally {
+        trace.finish(traceStatus);
         recordCheckout(plan, outcome, performance.now() - started);
         button.disabled = false;
       }
