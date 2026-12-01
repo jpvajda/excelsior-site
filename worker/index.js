@@ -1,3 +1,4 @@
+import { reportException } from "./exceptions.js";
 import { reportLog } from "./logs.js";
 import { reportSignup } from "./metrics.js";
 import { beginTrace, reportTrace } from "./traces.js";
@@ -18,6 +19,27 @@ function json(body, status, origin, allowed) {
     headers.Vary = "Origin";
   }
   return new Response(JSON.stringify(body), { status, headers });
+}
+
+function exceptionSignup(env, ctx, outcome) {
+  if (!outcome) return;
+  if (outcome.resend && (outcome.resend.status === "error" || outcome.resend.status === "network")) {
+    reportException(env, ctx, {
+      service: "excelsior-signup",
+      fingerprint: "signup-resend",
+      value: "resend request failed",
+      attributes: { status: outcome.resend.status },
+    });
+    return;
+  }
+  if (outcome.status === "error") {
+    reportException(env, ctx, {
+      service: "excelsior-signup",
+      fingerprint: "signup-worker",
+      value: "signup worker misconfigured",
+      attributes: { status: "error" },
+    });
+  }
 }
 
 function logSignup(env, ctx, outcome) {
@@ -94,6 +116,7 @@ export default {
     const finish = (response, outcome) => {
       reportSignup(env, ctx, outcome);
       logSignup(env, ctx, outcome);
+      exceptionSignup(env, ctx, outcome);
       traceSignup(env, ctx, trace, outcome);
       return response;
     };

@@ -59,7 +59,10 @@ export function bindNewsletter() {
       form.reset();
     } catch {
       trace.finish("error");
-      showFormError(status, "Could not sign up. Try again.");
+      showFormError(status, "Could not sign up. Try again.", {
+        placement: "footer",
+        reason: "signup_failed",
+      });
     } finally {
       button.disabled = false;
     }

@@ -1,3 +1,4 @@
+import { reportException } from "./exceptions.js";
 import { reportLog } from "./logs.js";
 import { beginTrace, reportTrace } from "./traces.js";
 
@@ -64,6 +65,20 @@ function traceCheckout(env, ctx, trace, details) {
   reportTrace(env, ctx, "excelsior-checkout", trace, spans);
 }
 
+function exceptionCheckout(env, ctx, details) {
+  if (!details) return;
+  if (details.status !== "stripe_error" && details.status !== "no_url" && details.status !== "error") return;
+  const attributes = { status: details.status };
+  if (details.plan) attributes.plan = details.plan;
+  if (details.error) attributes.error = details.error;
+  reportException(env, ctx, {
+    service: "excelsior-checkout",
+    fingerprint: "checkout-stripe",
+    value: details.status === "error" ? "checkout worker misconfigured" : "stripe request failed",
+    attributes,
+  });
+}
+
 function logCheckout(env, ctx, level, attributes) {
   reportLog(env, ctx, {
     service: "excelsior-checkout",
@@ -104,6 +119,7 @@ async function createCheckoutSession(env, params) {
 async function createSession(request, env, ctx, origin, allowed) {
   const trace = beginTrace(request);
   const done = (response, details) => {
+    exceptionCheckout(env, ctx, details);
     traceCheckout(env, ctx, trace, details);
     return response;
   };
@@ -165,6 +181,7 @@ async function createSession(request, env, ctx, origin, allowed) {
       status: "stripe_error",
       plan,
       stripeMs: Date.now() - started,
+      error: errorName,
     });
   }
 }

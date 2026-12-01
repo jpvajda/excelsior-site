@@ -244,6 +244,9 @@ test("analytics snippet sends visits through the reverse proxy", async ({ page }
 test("the visit snippet enables PostHog logs for this site", async ({ page }) => {
   const snippet = readFileSync("shared/posthog.js", "utf8");
   expect(snippet).toContain("serviceName: 'excelsior-site'");
+  expect(snippet).toContain("capture_unhandled_errors: true");
+  expect(snippet).toContain("capture_unhandled_rejections: true");
+  expect(snippet).toContain("capture_console_errors: false");
   expect(snippet).not.toContain("captureConsoleLogs");
   expect(snippet).toContain("excelsior-signup.john-vajda.workers.dev");
   expect(snippet).toContain("excelsior-checkout.john-vajda.workers.dev");
@@ -893,6 +896,17 @@ test("the newsletter error goes away when the email is cleared", async ({ page }
       window.__formLogs.push(record);
       return captureLog(record);
     };
+    window.__formExceptions = [];
+    const captureException = window.posthog.captureException.bind(window.posthog);
+    window.posthog.captureException = (error, properties) => {
+      window.__formExceptions.push({
+        name: error && error.name,
+        message: error && error.message,
+        placement: properties.placement,
+        reason: properties.reason,
+      });
+      return captureException(error, properties);
+    };
   });
   const form = page.locator("[data-newsletter]");
   const email = form.getByLabel("Email");
@@ -920,6 +934,9 @@ test("the newsletter error goes away when the email is cleared", async ({ page }
       attributes: { placement: "footer", reason: "signup_failed" },
     },
   ]);
+  await expect.poll(() => page.evaluate(() => window.__formExceptions)).toEqual([
+    { name: "FormError", message: "signup_failed", placement: "footer", reason: "signup_failed" },
+  ]);
 });
 
 test("an invalid newsletter email is not sent", async ({ page }) => {
@@ -944,6 +961,10 @@ test("an invalid newsletter email is not sent", async ({ page }) => {
     window.posthog.captureLog = (record) => {
       window.__formLogs.push(record);
       return captureLog(record);
+    };
+    window.__formExceptions = [];
+    window.posthog.captureException = () => {
+      window.__formExceptions.push("sent");
     };
   });
   const form = page.locator("[data-newsletter]");
@@ -975,6 +996,7 @@ test("an invalid newsletter email is not sent", async ({ page }) => {
       attributes: { placement: "footer", reason: "invalid_email" },
     },
   ]);
+  await expect.poll(() => page.evaluate(() => window.__formExceptions)).toEqual([]);
 });
 
 test.describe("newsletter on a phone", () => {
@@ -1142,6 +1164,18 @@ test("a checkout failure uses the same error box", async ({ page }) => {
       window.__formLogs.push(record);
       return captureLog(record);
     };
+    window.__formExceptions = [];
+    const captureException = window.posthog.captureException.bind(window.posthog);
+    window.posthog.captureException = (error, properties) => {
+      window.__formExceptions.push({
+        name: error && error.name,
+        message: error && error.message,
+        placement: properties.placement,
+        reason: properties.reason,
+        plan: properties.plan,
+      });
+      return captureException(error, properties);
+    };
     const metrics = window.posthog.metrics;
     const count = metrics.count.bind(metrics);
     const histogram = metrics.histogram.bind(metrics);
@@ -1182,6 +1216,15 @@ test("a checkout failure uses the same error box", async ({ page }) => {
       body: "form error shown",
       level: "warn",
       attributes: { placement: "options", reason: "checkout_failed", plan: "pack-6" },
+    },
+  ]);
+  await expect.poll(() => page.evaluate(() => window.__formExceptions)).toEqual([
+    {
+      name: "FormError",
+      message: "checkout_failed",
+      placement: "options",
+      reason: "checkout_failed",
+      plan: "pack-6",
     },
   ]);
   await expect.poll(() => page.evaluate(() => window.__checkoutMetrics)).toEqual([
