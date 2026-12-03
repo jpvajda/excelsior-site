@@ -1,4 +1,4 @@
-const discoveryCallUrl = "https://scheduler.zoom.us/excelsior-llc/prt-discovery-call";
+const discoveryCallUrl = "https://calendar.app.google/LhusgHxA3a143yUF6";
 
 function blogSlug(pathname) {
   const match = pathname.match(/\/pages\/blog\/([^/]+)\/?$/);
