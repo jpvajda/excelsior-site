@@ -10,4 +10,4 @@ Pain is real, and the brain can keep it going even after the body has healed. Th
 
 ## Where to start
 
-Based in Boulder, Colorado. Coaching by video anywhere. [Book a free 30 minute discovery call](https://scheduler.zoom.us/excelsior-llc/prt-discovery-call) to see if it is a fit.
+Based in Boulder, Colorado. Coaching by video anywhere. [Book a free 30 minute discovery call](https://calendar.app.google/LhusgHxA3a143yUF6) to see if it is a fit.

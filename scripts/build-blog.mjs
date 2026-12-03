@@ -187,7 +187,7 @@ bindNewsletter();
       <p>${escapeHtml(post.body.split(/\n\n/)[0] || post.summary)}</p>
       <p><a href="https://excelsior-prt.com/pages/blog/">All posts</a></p>
       <p><a href="https://excelsior-prt.com/">Excelsior LLC</a></p>
-      <p><a href="https://scheduler.zoom.us/excelsior-llc/prt-discovery-call">Book a free discovery call</a></p>
+      <p><a href="https://calendar.app.google/LhusgHxA3a143yUF6">Book a free discovery call</a></p>
     </noscript>
     <script type="module" src="page.js"></script>
   </body>
@@ -362,7 +362,7 @@ function writeBlogIndex(posts) {
       <p>${escapeHtml(BLOG_INTRO)}</p>
 ${postNoscript}
       <p><a href="https://excelsior-prt.com/">Excelsior LLC</a></p>
-      <p><a href="https://scheduler.zoom.us/excelsior-llc/prt-discovery-call">Book a free discovery call</a></p>
+      <p><a href="https://calendar.app.google/LhusgHxA3a143yUF6">Book a free discovery call</a></p>
     </noscript>
     <script type="module" src="page.js"></script>
   </body>

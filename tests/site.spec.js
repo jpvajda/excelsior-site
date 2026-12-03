@@ -26,8 +26,8 @@ const navLinks = [
   ["The Process", "#process"],
 ];
 
-const zoomBooking =
-  "https://scheduler.zoom.us/excelsior-llc/prt-discovery-call";
+const discoveryCall =
+  "https://calendar.app.google/LhusgHxA3a143yUF6";
 const somaticGuidePath = "files/5-minute-somatic-tracking-reset.pdf";
 const somaticGuide = `https://excelsior-prt.com/${somaticGuidePath}`;
 const somaticGuideName = "Get your Free 5 min Somatic Tracking Reset Guide";
@@ -104,7 +104,7 @@ test("agents can read the offer without running scripts", async ({ page }) => {
 
   const home = await (await page.request.get("/")).text();
   expect(home).toContain("Boulder, Colorado");
-  expect(home).toContain(zoomBooking);
+  expect(home).toContain(discoveryCall);
   expect(home).toContain("Pain Reprocessing Therapy");
   expect(home).not.toContain("Pain Reprocessing Coaching Training");
 
@@ -113,7 +113,7 @@ test("agents can read the offer without running scripts", async ({ page }) => {
   );
   const service = graph["@graph"].find((node) => node["@type"] === "ProfessionalService");
   expect(JSON.stringify(service.areaServed)).toContain("Boulder");
-  expect(JSON.stringify(service.potentialAction)).toContain(zoomBooking);
+  expect(JSON.stringify(service.potentialAction)).toContain(discoveryCall);
   expect(service.subjectOf.url).toBe(somaticGuide);
   expect(service.subjectOf.name).toBe("Free 5 min Somatic Tracking Reset Guide");
   expect(home).toContain(somaticGuideName);
@@ -148,7 +148,7 @@ test("agents can read the offer without running scripts", async ({ page }) => {
   expect(article.author.sameAs).toBe("https://www.linkedin.com/in/johnpvajda/");
   expect(article.author.hasCredential).toBeUndefined();
   expect(story).toContain("Boulder, Colorado");
-  expect(story).toContain(zoomBooking);
+  expect(story).toContain(discoveryCall);
 
   const llms = await page.request.get("/llms.txt");
   expect(llms.ok()).toBeTruthy();
@@ -164,7 +164,7 @@ test("agents can read the offer without running scripts", async ({ page }) => {
       const path = new URL(link).pathname;
       expect((await page.request.get(path)).ok(), path).toBeTruthy();
     } else {
-      expect(link).toBe(zoomBooking);
+      expect(link).toBe(discoveryCall);
     }
   }
 
@@ -264,8 +264,8 @@ test("booking links record which spot was clicked", async ({ page }) => {
   await expect(page.locator("[data-discovery-call='options']")).toHaveCount(0);
 
   const spots = [
-    ["header", "https://scheduler.zoom.us/excelsior-llc/prt-discovery-call"],
-    ["contact", "https://scheduler.zoom.us/excelsior-llc/prt-discovery-call"],
+    ["header", "https://calendar.app.google/LhusgHxA3a143yUF6"],
+    ["contact", "https://calendar.app.google/LhusgHxA3a143yUF6"],
   ];
 
   for (const [placement, href] of spots) {
@@ -444,7 +444,7 @@ test("navigation and booking link are present", async ({ page }) => {
 
   const book = page.locator("#contact").getByRole("link", { name: "Book a call" });
   await expect(book).toBeVisible();
-  await expect(book).toHaveAttribute("href", zoomBooking);
+  await expect(book).toHaveAttribute("href", discoveryCall);
   await expect(book).toHaveAttribute("target", "_blank");
   await expect(book).toHaveAttribute("rel", /noopener/);
 
@@ -452,7 +452,7 @@ test("navigation and booking link are present", async ({ page }) => {
     .getByRole("navigation", { name: "Site" })
     .getByRole("link", { name: "Free Discovery Call" });
   await expect(headerBook).toBeVisible();
-  await expect(headerBook).toHaveAttribute("href", zoomBooking);
+  await expect(headerBook).toHaveAttribute("href", discoveryCall);
   await expect(headerBook).toHaveAttribute("target", "_blank");
   await expect(headerBook).toHaveAttribute("rel", /noopener/);
 });
@@ -1258,7 +1258,7 @@ test("the paid page sends the buyer to the scheduler", async ({ page }) => {
   expect(paidSize).toBe(missingSize);
   await page.goto("/pages/paid/");
   const call = page.locator("[data-discovery-call='paid']");
-  await expect(call).toHaveAttribute("href", zoomBooking);
+  await expect(call).toHaveAttribute("href", discoveryCall);
   await page.evaluate(() => {
     window.__discoveryEvents = [];
     const capture = window.posthog.capture.bind(window.posthog);
@@ -1550,7 +1550,7 @@ test.describe("phone layout", () => {
       .locator("#site-nav")
       .getByRole("link", { name: "Free Discovery Call" });
     await expect(button).toBeVisible();
-    await expect(button).toHaveAttribute("href", zoomBooking);
+    await expect(button).toHaveAttribute("href", discoveryCall);
 
     const centerDelta = await button.evaluate((element) => {
       const buttonBox = element.getBoundingClientRect();
@@ -1718,7 +1718,7 @@ test("my story is its own page", async ({ page }) => {
   await expect(storyCall).toBeVisible();
   await expect(storyCall).toHaveClass(/button options-banner/);
   await expect(storyCall).toHaveText("Want to learn more? Book a free discovery call.");
-  await expect(storyCall).toHaveAttribute("href", zoomBooking);
+  await expect(storyCall).toHaveAttribute("href", discoveryCall);
   await expect(storyCall).toHaveAttribute("target", "_blank");
   await expect(storyCall).toHaveAttribute("rel", /noopener/);
   const storyCallIsLast = await storyCall.evaluate(
@@ -1740,7 +1740,7 @@ test("my story discovery call records where it was clicked", async ({ page }) =>
   await watchDiscoveryClicks(page);
 
   const link = page.locator("#be-the-hero [data-discovery-call='story']");
-  await expect(link).toHaveAttribute("href", zoomBooking);
+  await expect(link).toHaveAttribute("href", discoveryCall);
   await link.dispatchEvent("click", { bubbles: true });
 
   await expect
@@ -2195,7 +2195,7 @@ test("prt survey returns a result without storing answers", async ({ page }) => 
   await expect(page).toHaveURL(/\/pages\/prt-survey\/$/);
   await expect(result.getByRole("link", { name: "Book a free discovery call" })).toHaveAttribute(
     "href",
-    zoomBooking,
+    discoveryCall,
   );
 
   await page.locator(".fit-question").first().getByRole("radio", { name: "No", exact: true }).check();
