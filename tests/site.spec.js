@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { newsletterEndpoint } from "../shared/newsletter.js";
@@ -29,6 +29,32 @@ const navLinks = [
 const evaluationCall =
   "https://calendar.app.google/LhusgHxA3a143yUF6";
 const somaticGuidePath = "files/5-minute-somatic-tracking-reset.pdf";
+
+function somaticGuideText() {
+  const bytes = readFileSync(somaticGuidePath);
+  const parts = [bytes.toString("latin1")];
+  let offset = 0;
+  while (offset < bytes.length) {
+    const start = bytes.indexOf("stream", offset);
+    if (start < 0) break;
+    let dataStart = start + "stream".length;
+    if (bytes[dataStart] === 0x0d && bytes[dataStart + 1] === 0x0a) dataStart += 2;
+    else if (bytes[dataStart] === 0x0a) dataStart += 1;
+    const end = bytes.indexOf("endstream", dataStart);
+    if (end < 0) break;
+    let dataEnd = end;
+    if (dataEnd > dataStart && bytes[dataEnd - 1] === 0x0a) dataEnd -= 1;
+    if (dataEnd > dataStart && bytes[dataEnd - 1] === 0x0d) dataEnd -= 1;
+    try {
+      parts.push(inflateSync(bytes.subarray(dataStart, dataEnd)).toString("latin1"));
+    } catch {
+      // Not a flate stream.
+    }
+    offset = end + "endstream".length;
+  }
+  return parts.join("\n");
+}
+
 const somaticGuide = `https://excelsior-prt.com/${somaticGuidePath}`;
 const somaticGuideName = "Get your Free 5 min Somatic Tracking Reset Guide";
 const surveyCtaName = "Take the Survey: Is Pain Reprocessing Therapy Right for Me?";
@@ -97,6 +123,16 @@ test("search engines get the live domain and a description", async ({ page }) =>
   expect(sitemapText).toContain(
     "https://excelsior-prt.com/pages/blog/excelsior-llc-mission/",
   );
+});
+
+test("somatic guide books an evaluation call", () => {
+  const text = somaticGuideText().replace(/\\([0-7]{1,3})/g, (_, octal) =>
+    String.fromCharCode(Number.parseInt(octal, 8)),
+  );
+  expect(text).toContain("Book a free 30-minute evaluation call");
+  expect(text).toContain(evaluationCall);
+  expect(text.toLowerCase()).not.toContain("discovery");
+  expect(text).not.toContain("scheduler.zoom.us");
 });
 
 test("agents can read the offer without running scripts", async ({ page }) => {
