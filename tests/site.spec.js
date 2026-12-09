@@ -210,7 +210,7 @@ async function watchEvaluationClicks(page) {
     window.__evaluationEvents = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
-      if (name === "evaluation_call_clicked") {
+      if (name === "discovery_call_clicked") {
         window.__evaluationEvents.push({ name, placement: properties.placement });
       }
       return capture(name, properties);
@@ -277,8 +277,8 @@ test("booking links record which spot was clicked", async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => window.__evaluationEvents))
     .toEqual([
-      { name: "evaluation_call_clicked", placement: "header" },
-      { name: "evaluation_call_clicked", placement: "contact" },
+      { name: "discovery_call_clicked", placement: "header" },
+      { name: "discovery_call_clicked", placement: "contact" },
     ]);
 });
 
@@ -628,7 +628,7 @@ test("blog post call to action clicks record the post slug", async ({ page }) =>
     window.__blogCtaEvents = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
-      if (name === "evaluation_call_clicked" || name === "prt_survey_clicked") {
+      if (name === "discovery_call_clicked" || name === "prt_survey_clicked") {
         window.__blogCtaEvents.push({
           name,
           placement: properties.placement,
@@ -649,7 +649,7 @@ test("blog post call to action clicks record the post slug", async ({ page }) =>
     .poll(() => page.evaluate(() => window.__blogCtaEvents))
     .toEqual([
       {
-        name: "evaluation_call_clicked",
+        name: "discovery_call_clicked",
         placement: "blog",
         slug: "fear-and-chronic-pain",
       },
@@ -1263,7 +1263,7 @@ test("the paid page sends the buyer to the scheduler", async ({ page }) => {
     window.__evaluationEvents = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
-      if (name === "evaluation_call_clicked") {
+      if (name === "discovery_call_clicked") {
         window.__evaluationEvents.push({ name, placement: properties.placement });
       }
       return capture(name, properties);
@@ -1272,7 +1272,7 @@ test("the paid page sends the buyer to the scheduler", async ({ page }) => {
   await call.dispatchEvent("click", { bubbles: true });
   await expect
     .poll(() => page.evaluate(() => window.__evaluationEvents))
-    .toEqual([{ name: "evaluation_call_clicked", placement: "paid" }]);
+    .toEqual([{ name: "discovery_call_clicked", placement: "paid" }]);
 });
 
 test.describe("checkout on a phone", () => {
@@ -1462,7 +1462,7 @@ test.describe("phone layout", () => {
 
     await expect
       .poll(() => page.evaluate(() => window.__evaluationEvents))
-      .toEqual([{ name: "evaluation_call_clicked", placement: "header" }]);
+      .toEqual([{ name: "discovery_call_clicked", placement: "header" }]);
   });
 
   test("my story link is in the open menu", async ({ page }) => {
@@ -1745,7 +1745,7 @@ test("my story evaluation call records where it was clicked", async ({ page }) =
 
   await expect
     .poll(() => page.evaluate(() => window.__evaluationEvents))
-    .toEqual([{ name: "evaluation_call_clicked", placement: "story" }]);
+    .toEqual([{ name: "discovery_call_clicked", placement: "story" }]);
 });
 
 test.describe("my story on a phone", () => {

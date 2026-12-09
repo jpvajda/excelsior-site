@@ -61,7 +61,7 @@
         }
         const booking = event.target.closest("[data-evaluation-call]");
         if (booking) {
-          window.posthog.capture("evaluation_call_clicked", {
+          window.posthog.capture("discovery_call_clicked", {
             placement: booking.getAttribute("data-evaluation-call"),
           });
         }

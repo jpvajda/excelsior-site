@@ -32,7 +32,7 @@ export function bindTracking() {
 
     const booking = event.target.closest("[data-evaluation-call]");
     if (booking) {
-      window.posthog.capture("evaluation_call_clicked", {
+      window.posthog.capture("discovery_call_clicked", {
         placement: booking.getAttribute("data-evaluation-call"),
       });
     }
@@ -70,7 +70,7 @@ export function bindTracking() {
     if (proseLink) {
       const slug = blogSlug(window.location.pathname);
       if (slug && isEvaluationCall(proseLink.href)) {
-        window.posthog.capture("evaluation_call_clicked", { placement: "blog", slug });
+        window.posthog.capture("discovery_call_clicked", { placement: "blog", slug });
       }
       if (slug && isPrtSurvey(proseLink.href)) {
         window.posthog.capture("prt_survey_clicked", { placement: "blog", slug });
