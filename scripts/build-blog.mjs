@@ -174,6 +174,7 @@ bindNewsletter();
       href="https://fonts.googleapis.com/css2?family=Bangers&family=Source+Sans+3:wght@400;600;700&display=swap"
       rel="stylesheet"
     />
+    <link rel="icon" href="../../../images/favicon.png" type="image/png" />
     <link rel="stylesheet" href="../../../css/style.css" />
     <script src="../../../shared/posthog.js"></script>
   </head>
@@ -351,6 +352,7 @@ function writeBlogIndex(posts) {
       href="https://fonts.googleapis.com/css2?family=Bangers&family=Source+Sans+3:wght@400;600;700&display=swap"
       rel="stylesheet"
     />
+    <link rel="icon" href="../../images/favicon.png" type="image/png" />
     <link rel="stylesheet" href="../../css/style.css" />
     <script src="../../shared/posthog.js"></script>
   </head>
