@@ -2052,6 +2052,10 @@ test("blog post shows the markdown body and marks Blog current", async ({ page }
     "page",
   );
   await expect(page.locator(".corner-box")).toHaveAttribute("href", "../../../");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    "href",
+    "../../../images/favicon.png",
+  );
   await expect(page.locator(".promo-banner a")).toHaveAttribute("href", "../../../#data");
 
   const results = await new AxeBuilder({ page }).analyze();
@@ -2411,36 +2415,47 @@ test.describe("prt survey on a phone", () => {
 });
 
 const pages = [
-  { name: "home", url: "/", script: "pages/home/page.js", stylesheet: "css/style.css" },
+  {
+    name: "home",
+    url: "/",
+    script: "pages/home/page.js",
+    stylesheet: "css/style.css",
+    icon: "images/favicon.png",
+  },
   {
     name: "my-story",
     url: "/pages/my-story/",
     script: "page.js",
     stylesheet: "../../css/style.css",
+    icon: "../../images/favicon.png",
   },
   {
     name: "paid",
     url: "/pages/paid/",
     script: "page.js",
     stylesheet: "../../css/style.css",
+    icon: "../../images/favicon.png",
   },
   {
     name: "workshops",
     url: "/pages/workshops/",
     script: "page.js",
     stylesheet: "../../css/style.css",
+    icon: "../../images/favicon.png",
   },
   {
     name: "prt-survey",
     url: "/pages/prt-survey/",
     script: "page.js",
     stylesheet: "../../css/style.css",
+    icon: "../../images/favicon.png",
   },
   {
     name: "blog",
     url: "/pages/blog/",
     script: "page.js",
     stylesheet: "../../css/style.css",
+    icon: "../../images/favicon.png",
   },
 ];
 
@@ -2492,7 +2507,7 @@ test("files live in the documented folders", async () => {
   }
 });
 
-for (const { url, script, stylesheet } of pages) {
+for (const { url, script, stylesheet, icon } of pages) {
   test(`${url} loads its script and styles from the right folders`, async ({ page }) => {
     const failures = [];
     const errors = [];
@@ -2514,6 +2529,7 @@ for (const { url, script, stylesheet } of pages) {
       "href",
       stylesheet,
     );
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", icon);
 
     expect(failures).toEqual([]);
     expect(errors).toEqual([]);
@@ -2539,6 +2555,10 @@ test("an unknown path shows the 404 page", async ({ page }) => {
     const response = await page.goto(path);
     expect(response.status(), path).toBe(404);
     await expect(page.locator("h1")).toHaveText("404 — Page not found");
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+      "href",
+      "/images/favicon.png",
+    );
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(
       page.locator(".promo-banner").getByRole("link", { name: "See the Data" }),
