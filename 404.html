@@ -34,11 +34,11 @@
           <a href="/pages/my-story/" data-my-story="not-found">My Story</a>
           <a
             class="button nav-cta"
-            data-discovery-call="not-found"
+            data-evaluation-call="not-found"
             href="https://calendar.app.google/LhusgHxA3a143yUF6"
             target="_blank"
             rel="noopener noreferrer"
-            >Free Discovery Call</a
+            >Free Evaluation Call</a
           >
         </nav>
       </div>
@@ -59,10 +59,10 @@
             placement: story.getAttribute("data-my-story"),
           });
         }
-        const booking = event.target.closest("[data-discovery-call]");
+        const booking = event.target.closest("[data-evaluation-call]");
         if (booking) {
           window.posthog.capture("discovery_call_clicked", {
-            placement: booking.getAttribute("data-discovery-call"),
+            placement: booking.getAttribute("data-evaluation-call"),
           });
         }
         const home = event.target.closest("[data-not-found-home]");

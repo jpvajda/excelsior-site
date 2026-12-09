@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { newsletterEndpoint } from "../shared/newsletter.js";
@@ -18,7 +18,7 @@ const sectionHeadings = [
   "About",
   "Data",
   "Questions",
-  "Discovery Call",
+  "Evaluation Call",
 ];
 
 const navLinks = [
@@ -26,9 +26,35 @@ const navLinks = [
   ["The Process", "#process"],
 ];
 
-const discoveryCall =
+const evaluationCall =
   "https://calendar.app.google/LhusgHxA3a143yUF6";
 const somaticGuidePath = "files/5-minute-somatic-tracking-reset.pdf";
+
+function somaticGuideText() {
+  const bytes = readFileSync(somaticGuidePath);
+  const parts = [bytes.toString("latin1")];
+  let offset = 0;
+  while (offset < bytes.length) {
+    const start = bytes.indexOf("stream", offset);
+    if (start < 0) break;
+    let dataStart = start + "stream".length;
+    if (bytes[dataStart] === 0x0d && bytes[dataStart + 1] === 0x0a) dataStart += 2;
+    else if (bytes[dataStart] === 0x0a) dataStart += 1;
+    const end = bytes.indexOf("endstream", dataStart);
+    if (end < 0) break;
+    let dataEnd = end;
+    if (dataEnd > dataStart && bytes[dataEnd - 1] === 0x0a) dataEnd -= 1;
+    if (dataEnd > dataStart && bytes[dataEnd - 1] === 0x0d) dataEnd -= 1;
+    try {
+      parts.push(inflateSync(bytes.subarray(dataStart, dataEnd)).toString("latin1"));
+    } catch {
+      // Not a flate stream.
+    }
+    offset = end + "endstream".length;
+  }
+  return parts.join("\n");
+}
+
 const somaticGuide = `https://excelsior-prt.com/${somaticGuidePath}`;
 const somaticGuideName = "Get your Free 5 min Somatic Tracking Reset Guide";
 const surveyCtaName = "Take the Survey: Is Pain Reprocessing Therapy Right for Me?";
@@ -61,7 +87,7 @@ function formatViolations(violations) {
 
 test("search engines get the live domain and a description", async ({ page }) => {
   const description =
-    "Pain Reprocessing Therapy & Somatic Coaching for chronic pain. Based in Boulder, Colorado. Coaching by video anywhere. Book a free 30 minute discovery call with Excelsior LLC.";
+    "Pain Reprocessing Therapy & Somatic Coaching for chronic pain. Based in Boulder, Colorado. Coaching by video anywhere. Book a free 30 minute evaluation call with Excelsior LLC.";
 
   await openPage(page);
 
@@ -99,12 +125,22 @@ test("search engines get the live domain and a description", async ({ page }) =>
   );
 });
 
+test("somatic guide books an evaluation call", () => {
+  const text = somaticGuideText().replace(/\\([0-7]{1,3})/g, (_, octal) =>
+    String.fromCharCode(Number.parseInt(octal, 8)),
+  );
+  expect(text).toContain("Book a free 30-minute evaluation call");
+  expect(text).toContain(evaluationCall);
+  expect(text.toLowerCase()).not.toContain("discovery");
+  expect(text).not.toContain("scheduler.zoom.us");
+});
+
 test("agents can read the offer without running scripts", async ({ page }) => {
   await openPage(page);
 
   const home = await (await page.request.get("/")).text();
   expect(home).toContain("Boulder, Colorado");
-  expect(home).toContain(discoveryCall);
+  expect(home).toContain(evaluationCall);
   expect(home).toContain("Pain Reprocessing Therapy");
   expect(home).not.toContain("Pain Reprocessing Coaching Training");
 
@@ -113,7 +149,7 @@ test("agents can read the offer without running scripts", async ({ page }) => {
   );
   const service = graph["@graph"].find((node) => node["@type"] === "ProfessionalService");
   expect(JSON.stringify(service.areaServed)).toContain("Boulder");
-  expect(JSON.stringify(service.potentialAction)).toContain(discoveryCall);
+  expect(JSON.stringify(service.potentialAction)).toContain(evaluationCall);
   expect(service.subjectOf.url).toBe(somaticGuide);
   expect(service.subjectOf.name).toBe("Free 5 min Somatic Tracking Reset Guide");
   expect(home).toContain(somaticGuideName);
@@ -148,7 +184,7 @@ test("agents can read the offer without running scripts", async ({ page }) => {
   expect(article.author.sameAs).toBe("https://www.linkedin.com/in/johnpvajda/");
   expect(article.author.hasCredential).toBeUndefined();
   expect(story).toContain("Boulder, Colorado");
-  expect(story).toContain(discoveryCall);
+  expect(story).toContain(evaluationCall);
 
   const llms = await page.request.get("/llms.txt");
   expect(llms.ok()).toBeTruthy();
@@ -164,7 +200,7 @@ test("agents can read the offer without running scripts", async ({ page }) => {
       const path = new URL(link).pathname;
       expect((await page.request.get(path)).ok(), path).toBeTruthy();
     } else {
-      expect(link).toBe(discoveryCall);
+      expect(link).toBe(evaluationCall);
     }
   }
 
@@ -205,13 +241,13 @@ test("llms-full.txt lists every question and price shown on the page", async ({ 
   }
 });
 
-async function watchDiscoveryClicks(page) {
+async function watchEvaluationClicks(page) {
   await page.evaluate(() => {
-    window.__discoveryEvents = [];
+    window.__evaluationEvents = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
       if (name === "discovery_call_clicked") {
-        window.__discoveryEvents.push({ name, placement: properties.placement });
+        window.__evaluationEvents.push({ name, placement: properties.placement });
       }
       return capture(name, properties);
     };
@@ -259,9 +295,9 @@ test("the visit snippet enables PostHog logs for this site", async ({ page }) =>
 
 test("booking links record which spot was clicked", async ({ page }) => {
   await openPage(page);
-  await watchDiscoveryClicks(page);
+  await watchEvaluationClicks(page);
 
-  await expect(page.locator("[data-discovery-call='options']")).toHaveCount(0);
+  await expect(page.locator("[data-evaluation-call='options']")).toHaveCount(0);
 
   const spots = [
     ["header", "https://calendar.app.google/LhusgHxA3a143yUF6"],
@@ -269,13 +305,13 @@ test("booking links record which spot was clicked", async ({ page }) => {
   ];
 
   for (const [placement, href] of spots) {
-    const link = page.locator(`[data-discovery-call="${placement}"]`);
+    const link = page.locator(`[data-evaluation-call="${placement}"]`);
     await expect(link).toHaveAttribute("href", href);
     await link.dispatchEvent("click", { bubbles: true });
   }
 
   await expect
-    .poll(() => page.evaluate(() => window.__discoveryEvents))
+    .poll(() => page.evaluate(() => window.__evaluationEvents))
     .toEqual([
       { name: "discovery_call_clicked", placement: "header" },
       { name: "discovery_call_clicked", placement: "contact" },
@@ -439,20 +475,20 @@ test("navigation and booking link are present", async ({ page }) => {
   await expect(nav.getByRole("link", { name: "About", exact: true })).toHaveCount(0);
 
   await expect(page.locator("#contact .email-line")).toHaveText(
-    "Start with a free 30-minute discovery call. We'll talk through your current experience with pain. I'll answer your questions, and we'll decide together whether coaching is a good fit and where to start.",
+    "Start with a free 30-minute evaluation call. We'll talk through your current experience with pain. I'll answer your questions, and we'll decide together whether coaching is a good fit and where to start.",
   );
 
   const book = page.locator("#contact").getByRole("link", { name: "Book a call" });
   await expect(book).toBeVisible();
-  await expect(book).toHaveAttribute("href", discoveryCall);
+  await expect(book).toHaveAttribute("href", evaluationCall);
   await expect(book).toHaveAttribute("target", "_blank");
   await expect(book).toHaveAttribute("rel", /noopener/);
 
   const headerBook = page
     .getByRole("navigation", { name: "Site" })
-    .getByRole("link", { name: "Free Discovery Call" });
+    .getByRole("link", { name: "Free Evaluation Call" });
   await expect(headerBook).toBeVisible();
-  await expect(headerBook).toHaveAttribute("href", discoveryCall);
+  await expect(headerBook).toHaveAttribute("href", evaluationCall);
   await expect(headerBook).toHaveAttribute("target", "_blank");
   await expect(headerBook).toHaveAttribute("rel", /noopener/);
 });
@@ -641,7 +677,7 @@ test("blog post call to action clicks record the post slug", async ({ page }) =>
 
   const prose = page.locator(".blog-prose");
   await clickWithoutLeaving(
-    prose.getByRole("link", { name: "Book a free 30 minute discovery call" }),
+    prose.getByRole("link", { name: "Book a free 30 minute evaluation call" }),
   );
   await clickWithoutLeaving(prose.getByRole("link", { name: "PRT survey" }));
 
@@ -1106,7 +1142,7 @@ test("the starter has no buy button and promises a coupon code", async ({ page }
   await openPage(page);
 
   const intro = page.locator("#options .caption-intro");
-  await expect(intro).toContainText("Coupon code will be provided after Discovery Call.");
+  await expect(intro).toContainText("Coupon code will be provided after Evaluation Call.");
   await expect(intro).not.toContainText("One purchase per email address.");
   await expect(intro.getByRole("button")).toHaveCount(0);
   await expect(intro.locator("[data-plan-buy]")).toHaveCount(0);
@@ -1249,7 +1285,7 @@ test("the paid page sends the buyer to the scheduler", async ({ page }) => {
   expect(text).not.toMatch(/session_id|@/);
   await expect(page.locator("h1")).toHaveText("Payment received");
   await expect(page.locator("main p")).toHaveText(
-    "Your payment went through. Book your discovery call so we can get started.",
+    "Your payment went through. Book your evaluation call so we can get started.",
   );
   await expect(page.locator("main img")).toHaveCount(0);
   const paidSize = await page.locator("h1").evaluate((element) => getComputedStyle(element).fontSize);
@@ -1257,21 +1293,21 @@ test("the paid page sends the buyer to the scheduler", async ({ page }) => {
   const missingSize = await page.locator("h1").evaluate((element) => getComputedStyle(element).fontSize);
   expect(paidSize).toBe(missingSize);
   await page.goto("/pages/paid/");
-  const call = page.locator("[data-discovery-call='paid']");
-  await expect(call).toHaveAttribute("href", discoveryCall);
+  const call = page.locator("[data-evaluation-call='paid']");
+  await expect(call).toHaveAttribute("href", evaluationCall);
   await page.evaluate(() => {
-    window.__discoveryEvents = [];
+    window.__evaluationEvents = [];
     const capture = window.posthog.capture.bind(window.posthog);
     window.posthog.capture = (name, properties) => {
       if (name === "discovery_call_clicked") {
-        window.__discoveryEvents.push({ name, placement: properties.placement });
+        window.__evaluationEvents.push({ name, placement: properties.placement });
       }
       return capture(name, properties);
     };
   });
   await call.dispatchEvent("click", { bubbles: true });
   await expect
-    .poll(() => page.evaluate(() => window.__discoveryEvents))
+    .poll(() => page.evaluate(() => window.__evaluationEvents))
     .toEqual([{ name: "discovery_call_clicked", placement: "paid" }]);
 });
 
@@ -1282,7 +1318,7 @@ test.describe("checkout on a phone", () => {
     await openPage(page);
     const intro = page.locator("#options .caption-intro");
     await intro.scrollIntoViewIfNeeded();
-    await expect(intro).toContainText("Coupon code will be provided after Discovery Call.");
+    await expect(intro).toContainText("Coupon code will be provided after Evaluation Call.");
     await expect(intro.getByRole("button")).toHaveCount(0);
     const box = await intro.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
@@ -1452,16 +1488,16 @@ test.describe("phone layout", () => {
 
   test("booking button in the open menu records a header click", async ({ page }) => {
     await openPage(page);
-    await watchDiscoveryClicks(page);
+    await watchEvaluationClicks(page);
     await page.locator(".menu-toggle").focus();
     await page.keyboard.press("Enter");
 
-    const button = page.locator("#site-nav [data-discovery-call='header']");
+    const button = page.locator("#site-nav [data-evaluation-call='header']");
     await expect(button).toBeVisible();
     await button.dispatchEvent("click", { bubbles: true });
 
     await expect
-      .poll(() => page.evaluate(() => window.__discoveryEvents))
+      .poll(() => page.evaluate(() => window.__evaluationEvents))
       .toEqual([{ name: "discovery_call_clicked", placement: "header" }]);
   });
 
@@ -1548,9 +1584,9 @@ test.describe("phone layout", () => {
 
     const button = page
       .locator("#site-nav")
-      .getByRole("link", { name: "Free Discovery Call" });
+      .getByRole("link", { name: "Free Evaluation Call" });
     await expect(button).toBeVisible();
-    await expect(button).toHaveAttribute("href", discoveryCall);
+    await expect(button).toHaveAttribute("href", evaluationCall);
 
     const centerDelta = await button.evaluate((element) => {
       const buttonBox = element.getBoundingClientRect();
@@ -1714,11 +1750,11 @@ test("my story is its own page", async ({ page }) => {
   );
   expect(broken).toEqual([]);
 
-  const storyCall = page.locator("#be-the-hero [data-discovery-call='story']");
+  const storyCall = page.locator("#be-the-hero [data-evaluation-call='story']");
   await expect(storyCall).toBeVisible();
   await expect(storyCall).toHaveClass(/button options-banner/);
-  await expect(storyCall).toHaveText("Want to learn more? Book a free discovery call.");
-  await expect(storyCall).toHaveAttribute("href", discoveryCall);
+  await expect(storyCall).toHaveText("Want to learn more? Book a free evaluation call.");
+  await expect(storyCall).toHaveAttribute("href", evaluationCall);
   await expect(storyCall).toHaveAttribute("target", "_blank");
   await expect(storyCall).toHaveAttribute("rel", /noopener/);
   const storyCallIsLast = await storyCall.evaluate(
@@ -1735,16 +1771,16 @@ test("my story is its own page", async ({ page }) => {
   expect(blocking, formatViolations(blocking)).toEqual([]);
 });
 
-test("my story discovery call records where it was clicked", async ({ page }) => {
+test("my story evaluation call records where it was clicked", async ({ page }) => {
   await openStory(page);
-  await watchDiscoveryClicks(page);
+  await watchEvaluationClicks(page);
 
-  const link = page.locator("#be-the-hero [data-discovery-call='story']");
-  await expect(link).toHaveAttribute("href", discoveryCall);
+  const link = page.locator("#be-the-hero [data-evaluation-call='story']");
+  await expect(link).toHaveAttribute("href", evaluationCall);
   await link.dispatchEvent("click", { bubbles: true });
 
   await expect
-    .poll(() => page.evaluate(() => window.__discoveryEvents))
+    .poll(() => page.evaluate(() => window.__evaluationEvents))
     .toEqual([{ name: "discovery_call_clicked", placement: "story" }]);
 });
 
@@ -1754,7 +1790,7 @@ test.describe("my story on a phone", () => {
   test("menu opens and the page does not scroll sideways", async ({ page }) => {
     await openStory(page);
 
-    const storyCall = page.locator("#be-the-hero [data-discovery-call='story']");
+    const storyCall = page.locator("#be-the-hero [data-evaluation-call='story']");
     await expect(storyCall).toBeVisible();
     await storyCall.scrollIntoViewIfNeeded();
     const callBox = await storyCall.boundingBox();
@@ -2193,9 +2229,9 @@ test("prt survey returns a result without storing answers", async ({ page }) => 
   await expect(result.locator("h2")).toHaveText(strong.title);
   await expect(result).toContainText(strong.body);
   await expect(page).toHaveURL(/\/pages\/prt-survey\/$/);
-  await expect(result.getByRole("link", { name: "Book a free discovery call" })).toHaveAttribute(
+  await expect(result.getByRole("link", { name: "Book a free evaluation call" })).toHaveAttribute(
     "href",
-    discoveryCall,
+    evaluationCall,
   );
 
   await page.locator(".fit-question").first().getByRole("radio", { name: "No", exact: true }).check();
@@ -2350,7 +2386,7 @@ test.describe("prt survey on a phone", () => {
     await expect(result).toHaveAttribute("data-band", "possible");
     await expect(result).toContainText(resultForYesCount(5).body);
 
-    const call = result.getByRole("link", { name: "Book a free discovery call" });
+    const call = result.getByRole("link", { name: "Book a free evaluation call" });
     await call.scrollIntoViewIfNeeded();
     const box = await call.boundingBox();
     expect(box.width).toBeGreaterThan(0);

@@ -45,7 +45,7 @@ export function Survey() {
     <h2 tabindex="-1" data-fit-title></h2>
     <p data-fit-body></p>
     <div class="fit-actions">
-      <a class="button" data-discovery-call="prt-survey" href="https://calendar.app.google/LhusgHxA3a143yUF6" target="_blank" rel="noopener noreferrer">Book a free discovery call</a>
+      <a class="button" data-evaluation-call="prt-survey" href="https://calendar.app.google/LhusgHxA3a143yUF6" target="_blank" rel="noopener noreferrer">Book a free evaluation call</a>
       <button class="button button-quiet" type="button" data-fit-reset>Start over</button>
     </div>
   </div>
