@@ -32,7 +32,7 @@ export function Header(page = "home") {
       <a href="/pages/workshops/"${current("workshops")} data-workshops="header">Workshops</a>
       <a href="/pages/blog/"${current("blog")} data-blog="header">Blog</a>
       <a href="/pages/my-story/"${current("my-story")} data-my-story="header">My Story</a>
-      <a class="button nav-cta" data-discovery-call="header" href="https://calendar.app.google/LhusgHxA3a143yUF6" target="_blank" rel="noopener noreferrer">Free Discovery Call</a>
+      <a class="button nav-cta" data-evaluation-call="header" href="https://calendar.app.google/LhusgHxA3a143yUF6" target="_blank" rel="noopener noreferrer">Free Evaluation Call</a>
     </nav>
   </div>
 </header>

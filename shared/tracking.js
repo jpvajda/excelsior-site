@@ -1,14 +1,14 @@
-const discoveryCallUrl = "https://calendar.app.google/LhusgHxA3a143yUF6";
+const evaluationCallUrl = "https://calendar.app.google/LhusgHxA3a143yUF6";
 
 function blogSlug(pathname) {
   const match = pathname.match(/\/pages\/blog\/([^/]+)\/?$/);
   return match ? match[1] : "";
 }
 
-function isDiscoveryCall(href) {
+function isEvaluationCall(href) {
   try {
     const url = new URL(href);
-    const expected = new URL(discoveryCallUrl);
+    const expected = new URL(evaluationCallUrl);
     return (
       url.origin === expected.origin &&
       url.pathname.replace(/\/$/, "") === expected.pathname
@@ -30,10 +30,10 @@ export function bindTracking() {
   document.addEventListener("click", (event) => {
     if (!window.posthog) return;
 
-    const booking = event.target.closest("[data-discovery-call]");
+    const booking = event.target.closest("[data-evaluation-call]");
     if (booking) {
-      window.posthog.capture("discovery_call_clicked", {
-        placement: booking.getAttribute("data-discovery-call"),
+      window.posthog.capture("evaluation_call_clicked", {
+        placement: booking.getAttribute("data-evaluation-call"),
       });
     }
 
@@ -69,8 +69,8 @@ export function bindTracking() {
     const proseLink = event.target.closest(".blog-prose a");
     if (proseLink) {
       const slug = blogSlug(window.location.pathname);
-      if (slug && isDiscoveryCall(proseLink.href)) {
-        window.posthog.capture("discovery_call_clicked", { placement: "blog", slug });
+      if (slug && isEvaluationCall(proseLink.href)) {
+        window.posthog.capture("evaluation_call_clicked", { placement: "blog", slug });
       }
       if (slug && isPrtSurvey(proseLink.href)) {
         window.posthog.capture("prt_survey_clicked", { placement: "blog", slug });

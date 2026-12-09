@@ -38,4 +38,4 @@ In practice, that means giving your nervous system new experiences in the same t
 
 This journey is not always a straight line. Some days the alarm will be louder than others, and a setback or flare up does not mean you are back at the start. Coaching is not medical care, and it does not replace your doctor, medication, or physical therapy. It is meant to sit alongside them. If you have new, changing, or worrying symptoms, see your doctor first.
 
-If this post resonated with you, [book a free discovery call](https://calendar.app.google/LhusgHxA3a143yUF6) and we can talk about whether PRT is a good fit for you.
+If this post resonated with you, [book a free evaluation call](https://calendar.app.google/LhusgHxA3a143yUF6) and we can talk about whether PRT is a good fit for you.

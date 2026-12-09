@@ -9,7 +9,7 @@ export function Options() {
       <ul>
         <li>One-time first session, limited to one per person.</li>
         <li>Provides time to get a feel for the process.</li>
-        <li>Coupon code will be provided after Discovery Call.</li>
+        <li>Coupon code will be provided after Evaluation Call.</li>
       </ul>
       <p class="options-price">$85.00</p>
     </article>

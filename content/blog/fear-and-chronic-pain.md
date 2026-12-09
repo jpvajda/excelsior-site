@@ -61,4 +61,4 @@ For pain that lingers, an important first step is to have a medical doctor asses
 
 If you live with chronic pain and want to talk through how this approach works, you are welcome to start with a conversation. Coaching is based in Boulder, Colorado, and is by video anywhere, so you do not need to be local.
 
-[Book a free 30 minute discovery call](https://calendar.app.google/LhusgHxA3a143yUF6) to ask questions and see whether coaching feels like a good fit. Coaching is not medical care, and it is meant to be used alongside it.
+[Book a free 30 minute evaluation call](https://calendar.app.google/LhusgHxA3a143yUF6) to ask questions and see whether coaching feels like a good fit. Coaching is not medical care, and it is meant to be used alongside it.

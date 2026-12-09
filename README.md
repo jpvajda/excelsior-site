@@ -95,13 +95,13 @@ The footer newsletter form posts to the Cloudflare Worker in `worker/`.
 
 ## Checkout
 
-The option cards post to the Cloudflare Worker in `checkout/`. The Stripe secret key is a Worker secret and is not in source. The Starter card has no Buy button. A coupon code is provided after the Discovery Call.
+The option cards post to the Cloudflare Worker in `checkout/`. The Stripe secret key is a Worker secret and is not in source. The Starter card has no Buy button. A coupon code is provided after the Evaluation Call.
 
 ## Instrumentation
 
 [PostHog](https://posthog.com) records visits, clicks, metrics, logs, traces, and exceptions. The browser snippet is `shared/posthog.js`, loaded from each HTML page. Worker metrics, logs, and traces are sent from `worker/` and `checkout/`. They show up only after that Worker is deployed. Pushing the site does not update them.
 
-Clicks stay events. A booking link sends `discovery_call_clicked`. The newsletter form sends `newsletter_signup` after the signup is accepted. A plan buy sends `plan_checkout_started` with the plan name. A form error sends `form_error_shown`, and closing it sends `form_error_dismissed`. Opening a post from the blog list, or a discovery call or PRT survey link inside a post, sends the existing click event with that post's slug.
+Clicks stay events. A booking link sends `evaluation_call_clicked`. The newsletter form sends `newsletter_signup` after the signup is accepted. A plan buy sends `plan_checkout_started` with the plan name. A form error sends `form_error_shown`, and closing it sends `form_error_dismissed`. Opening a post from the blog list, or an evaluation call or PRT survey link inside a post, sends the existing click event with that post's slug.
 
 Metrics come from the Workers after the request finishes. Signup sends the counter `signup.requests` and the histogram `signup.resend.duration`. Checkout sends `checkout.started` and `checkout.request.duration`. The email, card, and Stripe session id are not included.
 
