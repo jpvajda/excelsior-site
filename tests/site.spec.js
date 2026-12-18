@@ -2754,6 +2754,38 @@ test.describe("chat", () => {
     }
   });
 
+  test("the launcher has a chat icon and a red glow ring that stops when the panel opens", async ({ page }) => {
+    const launcher = await showLauncher(page);
+    await expect(launcher).toHaveAccessibleName("Ask a question");
+    await expect(launcher.locator("svg.chat-launcher-spark")).toBeVisible();
+
+    const ring = () =>
+      launcher.evaluate((el) => {
+        const style = getComputedStyle(el, "::before");
+        return { animation: style.animationName, display: style.display, image: style.backgroundImage };
+      });
+    const closed = await ring();
+    expect(closed.display).not.toBe("none");
+    expect(closed.image).toContain("conic-gradient");
+    expect(closed.image).toContain("rgb(208, 18, 26)");
+    expect(closed.animation).toBe("chat-glow-spin");
+
+    await launcher.click();
+    await expect(page.locator("#chat-panel")).toBeVisible();
+    expect((await ring()).display).toBe("none");
+  });
+
+  test("the launcher glow holds still when reduced motion is on", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const launcher = await showLauncher(page);
+    const state = await launcher.evaluate((el) => {
+      const style = getComputedStyle(el, "::before");
+      return { animation: style.animationName, display: style.display };
+    });
+    expect(state.animation).toBe("none");
+    expect(state.display).not.toBe("none");
+  });
+
   test("the launcher stays hidden when chat is off", async ({ page }) => {
     await installChat(page, { enabled: false });
     await page.goto("/");
@@ -2780,6 +2812,35 @@ test.describe("chat", () => {
     await launcher.click();
     await expect(page.locator("#chat-panel")).toBeVisible();
     expect(requests.length).toBeGreaterThan(0);
+  });
+
+  test("the open panel covers the launcher and closing brings it back", async ({ page }) => {
+    const { launcher, panel } = await openChat(page);
+    const covered = await launcher.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const points = [
+        [rect.left + 2, rect.top + 2],
+        [rect.right - 2, rect.top + 2],
+        [rect.left + 2, rect.bottom - 2],
+        [rect.right - 2, rect.bottom - 2],
+        [rect.left + rect.width / 2, rect.top + rect.height / 2],
+      ];
+      return points.every(([x, y]) => document.elementFromPoint(x, y)?.closest("#chat-panel"));
+    });
+    expect(covered).toBe(true);
+
+    await page.getByRole("button", { name: "Close chat" }).click();
+    await expect(panel).toBeHidden();
+    await expect(launcher).toBeVisible();
+    await expect(launcher).toBeFocused();
+    const top = await launcher.evaluate((el) => document.elementFromPoint(
+      el.getBoundingClientRect().left + 4,
+      el.getBoundingClientRect().top + 4,
+    ) === el || el.contains(document.elementFromPoint(
+      el.getBoundingClientRect().left + 4,
+      el.getBoundingClientRect().top + 4,
+    )));
+    expect(top).toBe(true);
   });
 
   test("the keyboard opens the panel and escape closes it", async ({ page }) => {
@@ -2819,6 +2880,40 @@ test.describe("chat", () => {
     await expect(page.locator("#chat-panel")).toBeHidden();
     await expect(launcher).toBeFocused();
     await expect(launcher).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the intro bubble shows on a new chat and hides after the first question", async ({ page }) => {
+    const { launcher } = await openChat(page);
+    const disclaimer = page.locator(".chat-disclaimer");
+    await expect(disclaimer).toBeVisible();
+    await expect(disclaimer).toHaveText(chatDisclaimer);
+
+    const input = page.locator("#chat-input");
+    await input.fill("   ");
+    await input.press("Enter");
+    await expect(disclaimer).toBeVisible();
+    await expect(page.locator(".chat-user")).toHaveCount(0);
+
+    await input.fill("I have frozen shoulder");
+    await input.press("Enter");
+    await expect(page.locator(".chat-user")).toHaveText("I have frozen shoulder");
+    await expect(disclaimer).toBeHidden();
+    await expect(page.locator("#chat-title")).toBeVisible();
+    await expect(page.locator(".chat-portrait")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#chat-panel")).toBeHidden();
+    await launcher.click();
+    await expect(page.locator("#chat-panel")).toBeVisible();
+    await expect(disclaimer).toBeHidden();
+    await expect(page.locator(".chat-user")).toHaveText("I have frozen shoulder");
+
+    await page.reload();
+    const launcherAfter = page.locator("[data-chat-launcher]");
+    await expect(launcherAfter).toHaveAttribute("data-chat-status", "on");
+    await launcherAfter.click();
+    await expect(page.locator(".chat-disclaimer")).toBeVisible();
+    await expect(page.locator(".chat-user")).toHaveCount(0);
   });
 
   test("Purdy's portrait sits in the upper right", async ({ page }) => {
@@ -3152,7 +3247,7 @@ test.describe("chat", () => {
     const box = await panel.boundingBox();
     const viewport = page.viewportSize();
     expect(box.height).toBeGreaterThan(before);
-    expect(Math.abs(box.height - (viewport.height - 96))).toBeLessThan(8);
+    expect(Math.abs(box.height - (viewport.height - 36))).toBeLessThan(8);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
     await expect(page.locator("#chat-input")).toBeInViewport();
@@ -3260,6 +3355,31 @@ test.describe("chat on a phone", () => {
     const titleBox = await page.locator("#chat-title").boundingBox();
     expect(faceBox.x).toBeGreaterThan(titleBox.x + titleBox.width - 1);
     expect(faceBox.x + faceBox.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+  });
+
+  test("the intro bubble hides after the first question", async ({ page }) => {
+    await openChat(page);
+    const disclaimer = page.locator(".chat-disclaimer");
+    await expect(disclaimer).toBeVisible();
+    const gap = async () => {
+      const panel = await page.locator("#chat-panel").boundingBox();
+      const log = await page.locator(".chat-log").boundingBox();
+      return log.y - panel.y;
+    };
+    const before = await gap();
+
+    await page.locator("#chat-input").fill("Can PRT help?");
+    await page.locator("#chat-input").press("Enter");
+    await expect(disclaimer).toBeHidden();
+    await expect(page.locator("#chat-title")).toBeVisible();
+    await expect(page.locator(".chat-portrait")).toBeVisible();
+
+    // The messages start right under the title row, so the bubble's height is given back.
+    expect(await gap()).toBeLessThan(before - 40);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
   });
 
   test("the open panel has no serious access issues", async ({ page }) => {

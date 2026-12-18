@@ -154,6 +154,7 @@ function appendTextLine(parent, text) {
 
 export function bindChatPanel(root, launcher) {
   const log = root.querySelector("[data-chat-log]");
+  const disclaimer = root.querySelector(".chat-disclaimer");
   const form = root.querySelector("[data-chat-form]");
   const input = form.querySelector("textarea");
   const send = form.querySelector(".chat-send");
@@ -382,6 +383,7 @@ export function bindChatPanel(root, launcher) {
 
     busy = true;
     send.disabled = true;
+    disclaimer.hidden = true;
     typing.hidden = false;
     input.value = "";
     turn += 1;
