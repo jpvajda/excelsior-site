@@ -2,9 +2,9 @@
 export const posts = [
   {
     "slug": "eaet-and-pain-reprocessing-therapy",
-    "title": "EAET and Pain Reprocessing Therapy: How They Fit Together",
+    "title": "EAET and Pain Reprocessing Therapy - How They Fit Together",
     "date": "2026-12-18",
-    "summary": "EAET works on the emotional side of chronic pain, and PRT works on fear of sensations. Learn how they overlap and how somatic tracking ties them together."
+    "summary": "How EAET and Pain Reprocessing Therapy can work side by side."
   },
   {
     "slug": "frozen-shoulder-pain-reprocessing-therapy",
