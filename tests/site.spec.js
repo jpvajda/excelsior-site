@@ -2712,6 +2712,85 @@ async function openChat(page, url = "/") {
   return { launcher, panel };
 }
 
+// Stands in for the phone's visualViewport, which a desktop browser cannot shrink.
+async function installFakeViewport(page, { layout }) {
+  await page.addInitScript((layoutHeight) => {
+    const listeners = [];
+    const fake = {
+      height: layoutHeight,
+      width: window.innerWidth,
+      offsetTop: 0,
+      offsetLeft: 0,
+      pageTop: 0,
+      scale: 1,
+      addEventListener(type, fn) {
+        if (type === "resize" || type === "scroll") listeners.push(fn);
+      },
+      removeEventListener() {},
+    };
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+    window.__chatViewport = { fake, listeners, inner: null };
+    const realInner = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      get: () => window.__chatViewport.inner ?? realInner.get.call(window),
+    });
+  }, layout);
+}
+
+async function setFakeViewport(page, { height, offsetTop, inner }) {
+  return page.evaluate(
+    async ({ height, offsetTop, inner }) => {
+      const state = window.__chatViewport;
+      state.fake.height = height;
+      state.fake.offsetTop = offsetTop;
+      state.inner = inner;
+      state.listeners.forEach((fn) => fn());
+      window.dispatchEvent(new Event("resize"));
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const box = (el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
+      };
+      const panel = document.querySelector("#chat-panel");
+      const disclaimer = panel.querySelector(".chat-disclaimer");
+      const log = panel.querySelector(".chat-log");
+      return {
+        keyboard: panel.dataset.keyboard || "",
+        style: {
+          top: panel.style.top,
+          bottom: panel.style.bottom,
+          height: panel.style.height,
+          maxHeight: panel.style.maxHeight,
+        },
+        panel: box(panel),
+        panelOverflows: panel.scrollHeight > panel.clientHeight + 1,
+        form: box(panel.querySelector(".chat-form")),
+        input: box(panel.querySelector("#chat-input")),
+        head: box(panel.querySelector(".chat-head")),
+        disclaimer: disclaimer.hidden ? null : box(disclaimer),
+        disclaimerClipped: disclaimer.scrollHeight > disclaimer.clientHeight + 1,
+        tail: getComputedStyle(disclaimer, "::before").display,
+        log: box(log),
+        logAtEnd: log.scrollHeight - log.scrollTop - log.clientHeight < 4,
+      };
+    },
+    { height, offsetTop, inner },
+  );
+}
+
+function expectPanelFillsVisibleArea(geo, { visible, offsetTop }) {
+  const band = { top: offsetTop, bottom: offsetTop + visible };
+  expect(geo.input.top, "question box is above the keyboard").toBeGreaterThanOrEqual(band.top);
+  expect(geo.input.bottom, "question box is above the keyboard").toBeLessThanOrEqual(band.bottom);
+  expect(geo.panelOverflows, "nothing is pushed out of the panel").toBe(false);
+  expect(geo.form.bottom).toBeLessThanOrEqual(geo.panel.bottom);
+  expect(Math.abs(geo.panel.top - band.top), "panel starts at the top of the visible area").toBeLessThan(1.5);
+  expect(Math.abs(geo.panel.bottom - band.bottom), "panel ends right above the keyboard").toBeLessThan(1.5);
+  expect(geo.head.top).toBeGreaterThanOrEqual(band.top);
+  expect(geo.keyboard).toMatch(/^(open|tight|squeeze)$/);
+}
+
 async function watchChatEvents(page) {
   await page.waitForFunction(() => window.posthog && typeof window.posthog.capture === "function");
   await page.evaluate(() => {
@@ -2814,68 +2893,95 @@ test.describe("chat", () => {
     expect(requests.length).toBeGreaterThan(0);
   });
 
-  test("the panel sits above the keyboard and returns when it closes", async ({ page }) => {
-    await page.addInitScript(() => {
-      const listeners = [];
-      const fake = {
-        height: 4000,
-        offsetTop: 0,
-        offsetLeft: 0,
-        addEventListener(type, fn) {
-          if (type === "resize" || type === "scroll") listeners.push(fn);
-        },
-        removeEventListener() {},
-      };
-      Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
-      window.__chatViewport = { fake, listeners };
+  // Sizes are CSS pixels. layout is the page area with the keyboard closed. visible is
+  // the area left above the keyboard and its toolbar. offsetTop is how far the phone
+  // has panned the visible area down inside the page. The iPhone 16 numbers come from
+  // Chrome and Firefox screenshots on a real iPhone 16. innerHeight is set to the
+  // visible height for the Firefox case, because some iPhone browsers report it that way.
+  const keyboardCases = [
+    { name: "iPhone 16 Chrome", width: 393, layout: 659, visible: 335, offsetTop: 0, innerFollows: false, level: "open" },
+    { name: "iPhone 16 Chrome, panned", width: 393, layout: 659, visible: 335, offsetTop: 170, innerFollows: false, level: "open" },
+    { name: "iPhone 16 Firefox", width: 393, layout: 690, visible: 350, offsetTop: 120, innerFollows: true, level: "open" },
+    { name: "iPhone SE", width: 375, layout: 548, visible: 290, offsetTop: 0, innerFollows: false, level: "tight" },
+    { name: "iPhone 16 Pro Max", width: 430, layout: 740, visible: 420, offsetTop: 60, innerFollows: false, level: "open" },
+  ];
+
+  for (const size of keyboardCases) {
+    test(`keyboard open on ${size.name}: the question box and the intro stay in view`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width: size.width, height: size.layout });
+      await installFakeViewport(page, size);
+      await installChat(page, {
+        onChat: (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/event-stream",
+            body: sse([
+              { type: "delta", text: Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a long answer.`).join("\n\n") },
+              { type: "done", trace_id: "trace-kb", session_token: "sess-kb", crisis: false },
+            ]),
+          }),
+      });
+      await openChat(page);
+
+      const closed = await setFakeViewport(page, { height: size.layout, offsetTop: 0, inner: size.layout });
+      expect(closed.keyboard).toBe("");
+      expect(closed.style).toEqual({ top: "", bottom: "", height: "", maxHeight: "" });
+
+      const open = await setFakeViewport(page, {
+        height: size.visible,
+        offsetTop: size.offsetTop,
+        inner: size.innerFollows ? size.visible : size.layout,
+      });
+      expectPanelFillsVisibleArea(open, size);
+      expect(open.keyboard, "layout step").toBe(size.level);
+      expect(open.disclaimer, "intro bubble is shown").not.toBeNull();
+      expect(open.disclaimerClipped, "intro text is not cut off").toBe(false);
+      expect(open.disclaimer.top).toBeGreaterThanOrEqual(open.panel.top);
+      expect(open.disclaimer.bottom).toBeLessThanOrEqual(open.form.top);
+      expect(open.tail).not.toBe("none");
+
+      await page.locator("#chat-input").fill("Can PRT help?");
+      await page.locator("#chat-input").press("Enter");
+      await expect(page.locator(".chat-answer")).toContainText("Line 12");
+      const talking = await setFakeViewport(page, {
+        height: size.visible,
+        offsetTop: size.offsetTop,
+        inner: size.innerFollows ? size.visible : size.layout,
+      });
+      expectPanelFillsVisibleArea(talking, size);
+      expect(talking.disclaimer).toBeNull();
+      expect(talking.log.height).toBeGreaterThan(60);
+      expect(talking.logAtEnd, "newest message is in view").toBe(true);
+
+      const after = await setFakeViewport(page, { height: size.layout, offsetTop: 0, inner: size.layout });
+      expect(after.keyboard).toBe("");
+      expect(after.style).toEqual({ top: "", bottom: "", height: "", maxHeight: "" });
+      expect(after.input.bottom).toBeLessThanOrEqual(size.layout + 1);
     });
+  }
 
+  test("wide screen: the panel lifts above an on-screen keyboard and ignores a toolbar-sized change", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await installFakeViewport(page, { layout: 720 });
     await openChat(page);
-    const apply = (height, offsetTop) =>
-      page.evaluate(
-        ({ height, offsetTop }) => {
-          const { fake, listeners } = window.__chatViewport;
-          fake.height = height;
-          fake.offsetTop = offsetTop;
-          listeners.forEach((fn) => fn());
-          const root = document.querySelector("#chat-panel");
-          return {
-            bottom: root.style.bottom,
-            maxHeight: root.style.maxHeight,
-            layout: window.innerHeight,
-            narrow: window.matchMedia("(max-width: 719px)").matches,
-          };
-        },
-        { height, offsetTop },
-      );
+    const layout = await page.evaluate(() => document.documentElement.clientHeight);
 
-    const layout = await page.evaluate(() => window.innerHeight);
-    let box = await apply(layout, 0);
-    expect(box.bottom).toBe("");
-    expect(box.maxHeight).toBe("");
+    const toolbar = await setFakeViewport(page, { height: layout - 40, offsetTop: 0, inner: layout });
+    expect(toolbar.style).toEqual({ top: "", bottom: "", height: "", maxHeight: "" });
+    expect(toolbar.keyboard).toBe("");
 
-    box = await apply(layout - 320, 0);
-    expect(box.narrow).toBe(false);
-    expect(box.bottom).toBe("332px");
-    expect(box.maxHeight).toBe(`${layout - 320 - 36}px`);
-    await expect(page.locator("#chat-input")).toBeVisible();
+    const open = await setFakeViewport(page, { height: layout - 320, offsetTop: 0, inner: layout });
+    expect(open.keyboard).toBe("open");
+    expect(open.style.bottom).toBe("332px");
+    expect(open.style.maxHeight).toBe(`${layout - 320 - 36}px`);
+    expect(open.panelOverflows).toBe(false);
+    expect(open.panel.bottom).toBeLessThanOrEqual(layout - 320);
+    expect(open.input.bottom).toBeLessThanOrEqual(open.panel.bottom);
+    expect(open.disclaimerClipped).toBe(false);
 
-    // A scrollbar-sized shrink leaves the CSS placement alone.
-    box = await apply(layout - 40, 0);
-    expect(box.bottom).toBe("");
-    expect(box.maxHeight).toBe("");
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    const phoneLayout = await page.evaluate(() => window.innerHeight);
-    box = await apply(phoneLayout - 340, 20);
-    expect(box.narrow).toBe(true);
-    expect(box.bottom).toBe("320px");
-    expect(box.maxHeight).toBe(`${phoneLayout - 340}px`);
-
-    box = await apply(phoneLayout, 0);
-    expect(box.bottom).toBe("");
-    expect(box.maxHeight).toBe("");
-    await expect(page.locator("#chat-input")).toBeVisible();
+    const closed = await setFakeViewport(page, { height: layout, offsetTop: 0, inner: layout });
+    expect(closed.style).toEqual({ top: "", bottom: "", height: "", maxHeight: "" });
   });
 
   test("the open panel covers the launcher and closing brings it back", async ({ page }) => {
