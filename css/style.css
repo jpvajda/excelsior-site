@@ -1843,6 +1843,13 @@ figcaption {
   flex: none;
 }
 
+/* The intro bubble gives up space so the question box stays visible above a keyboard. */
+.chat-disclaimer {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
 .chat-log {
   flex: 1 1 auto;
   overflow: auto;

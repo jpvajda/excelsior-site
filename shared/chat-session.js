@@ -152,6 +152,18 @@ function appendTextLine(parent, text) {
   parent.append(line);
 }
 
+const keyboardCoverMin = 150;
+
+// How far to lift the panel when the on-screen keyboard covers the page.
+// A shortfall under 150px is a scrollbar or a zoom, so the CSS placement stays.
+// Narrow screens sit on the visible bottom. Wide screens keep the 12px inset.
+export function chatKeyboardShift({ layoutHeight, offsetTop, height, narrow }) {
+  const covered = layoutHeight - offsetTop - height;
+  if (covered < keyboardCoverMin) return null;
+  if (narrow) return { bottom: Math.round(covered), maxHeight: Math.round(height) };
+  return { bottom: Math.round(covered + 12), maxHeight: Math.max(0, Math.round(height - 36)) };
+}
+
 export function bindChatPanel(root, launcher) {
   const log = root.querySelector("[data-chat-log]");
   const disclaimer = root.querySelector(".chat-disclaimer");
@@ -344,15 +356,42 @@ export function bindChatPanel(root, launcher) {
     await readStream(response);
   }
 
+  function clearKeyboardShift() {
+    root.style.bottom = "";
+    root.style.maxHeight = "";
+  }
+
+  function placeAboveKeyboard() {
+    const viewport = window.visualViewport;
+    if (root.hidden || !viewport) {
+      clearKeyboardShift();
+      return;
+    }
+    const shift = chatKeyboardShift({
+      layoutHeight: window.innerHeight,
+      offsetTop: viewport.offsetTop,
+      height: viewport.height,
+      narrow: window.matchMedia("(max-width: 719px)").matches,
+    });
+    if (!shift) {
+      clearKeyboardShift();
+      return;
+    }
+    root.style.bottom = `${shift.bottom}px`;
+    root.style.maxHeight = `${shift.maxHeight}px`;
+  }
+
   function openPanel() {
     root.hidden = false;
     launcher.setAttribute("aria-expanded", "true");
     trackChatOpened();
     input.focus();
+    placeAboveKeyboard();
   }
 
   function closePanel() {
     root.hidden = true;
+    clearKeyboardShift();
     launcher.setAttribute("aria-expanded", "false");
     launcher.focus();
   }
@@ -416,6 +455,15 @@ export function bindChatPanel(root, launcher) {
       send.disabled = false;
       typing.hidden = true;
     }
+  });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", placeAboveKeyboard);
+    window.visualViewport.addEventListener("scroll", placeAboveKeyboard);
+  }
+  input.addEventListener("focus", () => {
+    placeAboveKeyboard();
+    window.requestAnimationFrame(placeAboveKeyboard);
   });
 
   ensureWidget().catch(() => {});

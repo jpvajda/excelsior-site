@@ -2814,6 +2814,70 @@ test.describe("chat", () => {
     expect(requests.length).toBeGreaterThan(0);
   });
 
+  test("the panel sits above the keyboard and returns when it closes", async ({ page }) => {
+    await page.addInitScript(() => {
+      const listeners = [];
+      const fake = {
+        height: 4000,
+        offsetTop: 0,
+        offsetLeft: 0,
+        addEventListener(type, fn) {
+          if (type === "resize" || type === "scroll") listeners.push(fn);
+        },
+        removeEventListener() {},
+      };
+      Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+      window.__chatViewport = { fake, listeners };
+    });
+
+    await openChat(page);
+    const apply = (height, offsetTop) =>
+      page.evaluate(
+        ({ height, offsetTop }) => {
+          const { fake, listeners } = window.__chatViewport;
+          fake.height = height;
+          fake.offsetTop = offsetTop;
+          listeners.forEach((fn) => fn());
+          const root = document.querySelector("#chat-panel");
+          return {
+            bottom: root.style.bottom,
+            maxHeight: root.style.maxHeight,
+            layout: window.innerHeight,
+            narrow: window.matchMedia("(max-width: 719px)").matches,
+          };
+        },
+        { height, offsetTop },
+      );
+
+    const layout = await page.evaluate(() => window.innerHeight);
+    let box = await apply(layout, 0);
+    expect(box.bottom).toBe("");
+    expect(box.maxHeight).toBe("");
+
+    box = await apply(layout - 320, 0);
+    expect(box.narrow).toBe(false);
+    expect(box.bottom).toBe("332px");
+    expect(box.maxHeight).toBe(`${layout - 320 - 36}px`);
+    await expect(page.locator("#chat-input")).toBeVisible();
+
+    // A scrollbar-sized shrink leaves the CSS placement alone.
+    box = await apply(layout - 40, 0);
+    expect(box.bottom).toBe("");
+    expect(box.maxHeight).toBe("");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const phoneLayout = await page.evaluate(() => window.innerHeight);
+    box = await apply(phoneLayout - 340, 20);
+    expect(box.narrow).toBe(true);
+    expect(box.bottom).toBe("320px");
+    expect(box.maxHeight).toBe(`${phoneLayout - 340}px`);
+
+    box = await apply(phoneLayout, 0);
+    expect(box.bottom).toBe("");
+    expect(box.maxHeight).toBe("");
+    await expect(page.locator("#chat-input")).toBeVisible();
+  });
+
   test("the open panel covers the launcher and closing brings it back", async ({ page }) => {
     const { launcher, panel } = await openChat(page);
     const covered = await launcher.evaluate((el) => {
