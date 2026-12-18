@@ -1,3 +1,5 @@
+import { ChatLauncher } from "./chat-launcher.js";
+
 export function Footer() {
   return `
 <footer class="site-footer">
@@ -27,6 +29,7 @@ export function Footer() {
     <a href="https://www.amazon.com/Unlearn-Your-Pain-Recovering-Depression/dp/0593994361" target="_blank" rel="noopener noreferrer">Unlearn Your Pain</a>
     <a href="https://www.painreprocessingtherapy.com/painreprocessingtherapy-com-podcast" target="_blank" rel="noopener noreferrer">The PRT Podcast</a>
   </nav>
+  ${ChatLauncher()}
 </footer>
 `;
 }

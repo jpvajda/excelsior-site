@@ -43,6 +43,10 @@ shared/                     code used by two or more pages
   posthog.js                PostHog visit snippet. Classic script, no export
   tracing.js                browser traceparent for signup and checkout
   tracking.js               PostHog click events
+  chat-launcher.js          markup: the "Ask a question" button, appended in Footer()
+  chat-panel.js             markup: the Ask Purdy panel and the offline lines
+  chat.js                   behavior: status check, lazy import, local switch
+  chat-session.js           behavior: Turnstile, streaming, safe links, feedback, keyboard
 worker/                     Cloudflare Worker for the footer signup. Holds no API key. Deploy from this folder only
   index.js                  request handler
   wrangler.toml             Worker name, segment id, and allowed origins
@@ -198,6 +202,28 @@ Buying a session pack uses a second Worker in `checkout/`. The newsletter Worker
 - Sandbox testing steps are in `tests/stripe_testing.md`. That file is gitignored. Do not commit it, and do not put a coupon code in the repo.
 - After payment, Stripe sends the buyer to `/pages/paid/`. That page is not in the header. Cancel returns to `/#options`. The thank-you page is not proof of payment.
 - `tests/checkout.spec.js` covers the price lock, the promotion code box, that the starter has no checkout, and that a Stripe error log drops the address. `tests/site.spec.js` covers the buttons, `plan_checkout_started`, and the checkout metrics.
+
+## Chat
+
+The footer carries an "Ask a question" button that opens Ask Purdy, a chat about Pain Reprocessing Therapy coaching. It calls the `excelsior-chat` Worker. The Worker, prompt, knowledge, evals, and API contract live in the private repo `excelsior-site-agent`. Do not change the widget's request or SSE handling without checking `docs/api.md` there.
+
+- The button is hidden until `GET /v1/status` returns `{ "enabled": true }`. If status fails or says off, it stays hidden. The result is cached in `sessionStorage` for 5 minutes. The panel code (`chat-session.js`) loads only on the first click.
+- The PostHog flag `coaching-agent-enabled` is what turns it on. It is evaluated per distinct id: `excelsior-chat-production` for the live Worker, `excelsior-chat-dev` for a Worker on a developer machine, `excelsior-chat-ci` for evals. Turning on production is a public launch. Do it only when asked.
+- `TURNSTILE_SITE_KEY` in `shared/chat.js` is public. The matching secret is a Worker secret and never goes in this repo. The real widget is registered for `excelsior-prt.com` only, so it cannot render on localhost.
+- Model text is built with `textContent`. A link is rendered only for `excelsior-prt.com` and `calendar.app.google`.
+- Never send message text to PostHog. Events are `coaching_agent_opened`, `coaching_agent_message_sent` (with `turn` only), and `coaching_agent_feedback` (with `$ai_trace_id` and `rating`). The booking link in the offline line sends `discovery_call_clicked` with placement `chat`.
+
+### Try the chat locally
+
+The default local page (`python3 serve.py`) talks to the live Worker. Its flag is off, so the button stays hidden. To test with real replies without touching production:
+
+1. In PostHog, `coaching-agent-enabled` must match distinct id `excelsior-chat-dev`. It already does.
+2. In `excelsior-site-agent`, start the dev Worker: `CLOUDFLARE_INCLUDE_PROCESS_ENV=true doppler run -- pnpm wrangler dev --env dev`. It listens on `http://127.0.0.1:8787`, uses Cloudflare's always-pass Turnstile test secret, and calls the real Anthropic API, so each message costs a little. The daily $2 cap still applies.
+3. In this repo, run `python3 serve.py` and open http://127.0.0.1:3000.
+4. In the browser console, run `localStorage.setItem("excelsior-chat-local", "1")`, then reload. The widget now uses `http://127.0.0.1:8787` and Cloudflare's public test site key `1x00000000000000000000AA`.
+5. Turn it off with `localStorage.removeItem("excelsior-chat-local")`, then reload.
+
+The switch works only on `127.0.0.1` and `localhost`. On excelsior-prt.com it does nothing. `tests/site.spec.js` covers both paths.
 
 ## Blog
 

@@ -1,7 +1,7 @@
 export function Questions() {
   return `
 <section id="questions" class="panel">
-  <h2>Questions</h2>
+  <h2>Common Questions</h2>
   <div class="faq">
     <article class="caption">
       <h3>How does Pain Reprocessing Therapy work?</h3>

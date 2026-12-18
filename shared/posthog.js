@@ -20,5 +20,6 @@ posthog.init('phc_rBsdEBjNTRYq8BaQufciXduBN5MbVG7AVRmVpU3dRweS', {
   tracing_headers: [
     'excelsior-signup.john-vajda.workers.dev',
     'excelsior-checkout.john-vajda.workers.dev',
+    'excelsior-chat.john-vajda.workers.dev',
   ],
 })

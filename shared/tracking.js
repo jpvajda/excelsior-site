@@ -174,6 +174,28 @@ export function trackPaidPageOpened() {
   });
 }
 
+export function trackChatOpened() {
+  if (!window.posthog) return;
+  window.posthog.capture("coaching_agent_opened");
+}
+
+export function trackChatMessageSent(turn) {
+  if (!window.posthog) return;
+  window.posthog.capture("coaching_agent_message_sent", { turn });
+}
+
+export function trackChatFeedback(traceId, rating) {
+  if (!window.posthog) return;
+  if (rating !== "up" && rating !== "down") return;
+  window.posthog.capture("coaching_agent_feedback", {
+    $ai_trace_id: traceId,
+    rating,
+  });
+  if (typeof window.posthog.captureTraceFeedback === "function") {
+    window.posthog.captureTraceFeedback(traceId, rating);
+  }
+}
+
 export function trackFormErrorDismissed({ placement, reason, plan } = {}) {
   if (!window.posthog) return;
   const properties = { placement, reason };

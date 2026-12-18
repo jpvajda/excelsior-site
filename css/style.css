@@ -901,7 +901,6 @@ figcaption,
   counter-increment: none;
 }
 
-
 .step-payoff::before {
   content: "Payoff";
   width: auto;
@@ -1621,10 +1620,387 @@ figcaption {
   }
 }
 
+.chat-launcher {
+  position: fixed;
+  z-index: 30;
+  right: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  padding: 0.55rem 0.9rem;
+  border: var(--border);
+  background: var(--yellow);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.chat-launcher:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.chat-launcher:hover {
+  transform: translate(-1px, -1px);
+}
+
+.chat-launcher[hidden],
+.chat-panel[hidden],
+.chat-typing[hidden] {
+  display: none !important;
+}
+
+.chat-panel {
+  position: fixed;
+  z-index: 40;
+  right: 12px;
+  bottom: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: min(24rem, calc(100vw - 24px));
+  max-height: calc(100vh - 96px);
+  padding: 0.75rem;
+  border: var(--border);
+  background-color: var(--yellow);
+  background-image: radial-gradient(
+    rgba(20, 20, 20, 0.28) 1.15px,
+    transparent 1.25px
+  );
+  background-size: 8px 8px;
+  color: var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+  overflow: hidden;
+}
+
+.chat-panel p,
+.chat-log {
+  max-width: none;
+}
+
+.chat-head {
+  padding-right: 1.9rem;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.chat-title {
+  margin-bottom: 0;
+  font-size: clamp(1.6rem, 4vw, 2.25rem);
+}
+
+.chat-portrait {
+  flex: none;
+  width: 5.75rem;
+  height: 5.75rem;
+  border: 0;
+  object-fit: cover;
+}
+
+.chat-close,
+.chat-send,
+.chat-feedback-button,
+.chat-label,
+.chat-disclaimer,
+.chat-user,
+.chat-answer,
+.chat-offline,
+.chat-status-line,
+.chat-typing {
+  font-family: "Source Sans 3", "Segoe UI", sans-serif;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.chat-close,
+.chat-send,
+.chat-feedback-button {
+  border: var(--border);
+  background: #fff;
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-feedback-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 0;
+}
+
+.chat-feedback-button img {
+  display: block;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+
+.chat-close:focus-visible,
+.chat-send:focus-visible,
+.chat-feedback-button:focus-visible,
+.chat-panel a:focus-visible,
+.chat-panel textarea:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.chat-disclaimer,
+.chat-user,
+.chat-answer,
+.chat-offline,
+.chat-status-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-disclaimer {
+  position: relative;
+  margin-top: 0.9rem;
+  padding: 0.6rem 0.8rem;
+  border: var(--border);
+  border-radius: 1.1rem;
+  background: #fff;
+}
+
+/* Comic talk-box tail, leaning up toward Purdy's portrait. */
+.chat-disclaimer::before,
+.chat-disclaimer::after {
+  content: "";
+  position: absolute;
+  right: 5.2rem;
+}
+
+.chat-disclaimer::before {
+  top: -36px;
+  width: 44px;
+  height: 32px;
+  background: var(--ink);
+  clip-path: polygon(0 100%, 40px 0, 100% 100%);
+}
+
+.chat-disclaimer::after {
+  top: -32px;
+  width: 44px;
+  height: 36px;
+  background: #fff;
+  clip-path: polygon(10px 100%, 35px 5px, 38px 100%);
+}
+
+.chat-head,
+.chat-disclaimer,
+.chat-typing,
+.chat-form {
+  flex: none;
+}
+
+.chat-log {
+  flex: 1 1 auto;
+  overflow: auto;
+  min-height: 4.5rem;
+  padding-right: 0.15rem;
+}
+
+.chat-user,
+.chat-answer {
+  margin-bottom: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border: 3px solid var(--ink);
+}
+
+.chat-user {
+  background: var(--pale);
+}
+
+.chat-answer {
+  background: var(--ink);
+  color: var(--yellow);
+  border: 1px solid var(--ink);
+}
+
+.chat-form {
+  display: grid;
+}
+
+.chat-offline,
+.chat-status-line {
+  padding: 0.45rem 0.6rem;
+  border: 3px solid var(--ink);
+  background: #fff;
+}
+
+/* Plain text on the panel, no box. Bold black keeps it readable on the yellow dots. */
+.chat-typing {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.chat-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.chat-field {
+  position: relative;
+}
+
+.chat-form textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-height: 4.2rem;
+  padding: 0.6rem 3.6rem 0.6rem 0.8rem;
+  border: 0;
+  border-radius: 1rem;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  resize: none;
+}
+
+.chat-form textarea::placeholder {
+  color: #555;
+  opacity: 1;
+}
+
+.chat-panel textarea:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.chat-send {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+  border-width: 3px;
+}
+
+.chat-send svg,
+.chat-close svg {
+  display: block;
+}
+
+.chat-close {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border-radius: 50%;
+  border-width: 3px;
+}
+
+.chat-send {
+  background: var(--yellow);
+}
+
+.chat-send:disabled,
+.chat-feedback-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.chat-offline a,
+.chat-answer p,
+.chat-answer ul,
+.chat-answer ol {
+  margin: 0 0 0.5rem;
+}
+
+.chat-answer > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-answer ul,
+.chat-answer ol {
+  padding-left: 1.4rem;
+}
+
+.chat-answer li + li {
+  margin-top: 0.25rem;
+}
+
+.chat-answer a {
+  color: var(--yellow);
+  font-weight: 700;
+  text-underline-offset: 0.15em;
+}
+
+.chat-answer a:focus-visible {
+  outline-color: var(--yellow);
+}
+
+.chat-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.chat-turnstile {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+@media (max-width: 719px) {
+  .chat-panel {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-width: 100%;
+    max-height: 85vh;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-panel {
+    animation: chat-panel-in 160ms ease;
+  }
+}
+
+@keyframes chat-panel-in {
+  from {
+    transform: translateY(8px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .button:hover {
     transform: none;
     box-shadow: 4px 4px 0 var(--ink);
+  }
+
+  .chat-launcher:hover {
+    transform: none;
+  }
+
+  .chat-panel {
+    animation: none;
   }
 
   .newsletter .button:hover {
