@@ -1843,13 +1843,6 @@ figcaption {
   flex: none;
 }
 
-/* The intro bubble gives up space so the question box stays visible above a keyboard. */
-.chat-disclaimer {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-
 .chat-log {
   flex: 1 1 auto;
   overflow: auto;
@@ -2026,6 +2019,104 @@ figcaption {
     max-height: 85vh;
     box-shadow: none;
   }
+}
+
+.chat-log {
+  overscroll-behavior: contain;
+}
+
+/* Keyboard open: the panel fills the space above the keyboard, so the head and the
+   question box get smaller and the messages give up their space first. */
+.chat-panel[data-keyboard] {
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.chat-panel[data-keyboard] .chat-head {
+  min-height: 2.5rem;
+}
+
+.chat-panel[data-keyboard] .chat-title {
+  font-size: 1.5rem;
+}
+
+.chat-panel[data-keyboard] .chat-portrait {
+  width: 3rem;
+  height: 3rem;
+}
+
+.chat-panel[data-keyboard] .chat-disclaimer {
+  margin-top: 0.55rem;
+}
+
+.chat-panel[data-keyboard] .chat-disclaimer::before,
+.chat-panel[data-keyboard] .chat-disclaimer::after {
+  right: 2.4rem;
+  width: 28px;
+}
+
+.chat-panel[data-keyboard] .chat-disclaimer::before {
+  top: -22px;
+  height: 18px;
+  clip-path: polygon(0 100%, 26px 0, 100% 100%);
+}
+
+.chat-panel[data-keyboard] .chat-disclaimer::after {
+  top: -18px;
+  height: 22px;
+  clip-path: polygon(6px 100%, 23px 5px, 24px 100%);
+}
+
+.chat-panel[data-keyboard] .chat-log {
+  min-height: 0;
+}
+
+.chat-panel[data-keyboard] .chat-form textarea {
+  min-height: 0;
+  height: 3.1rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+
+.chat-panel[data-keyboard] .chat-send {
+  bottom: 0.3rem;
+}
+
+/* Small phones, such as an iPhone SE, need a little more room. */
+.chat-panel[data-keyboard="tight"],
+.chat-panel[data-keyboard="squeeze"] {
+  gap: 0.35rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+
+.chat-panel[data-keyboard="tight"] .chat-head,
+.chat-panel[data-keyboard="squeeze"] .chat-head {
+  min-height: 2.25rem;
+}
+
+.chat-panel[data-keyboard="tight"] .chat-portrait,
+.chat-panel[data-keyboard="squeeze"] .chat-portrait {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.chat-panel[data-keyboard="tight"] .chat-disclaimer,
+.chat-panel[data-keyboard="squeeze"] .chat-disclaimer {
+  margin-top: 0.45rem;
+  padding: 0.4rem 0.65rem;
+}
+
+/* Last resort: the intro scrolls inside its bubble so the question box stays in view. */
+.chat-panel[data-keyboard="squeeze"] .chat-disclaimer {
+  flex: 0 1 auto;
+  min-height: 3em;
+  overflow-y: auto;
+}
+
+.chat-panel[data-keyboard="squeeze"] .chat-disclaimer::before,
+.chat-panel[data-keyboard="squeeze"] .chat-disclaimer::after {
+  display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {

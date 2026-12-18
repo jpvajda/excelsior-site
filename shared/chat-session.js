@@ -153,15 +153,20 @@ function appendTextLine(parent, text) {
 }
 
 const keyboardCoverMin = 150;
+const keyboardLevels = ["open", "tight", "squeeze"];
 
-// How far to lift the panel when the on-screen keyboard covers the page.
-// A shortfall under 150px is a scrollbar or a zoom, so the CSS placement stays.
-// Narrow screens sit on the visible bottom. Wide screens keep the 12px inset.
-export function chatKeyboardShift({ layoutHeight, offsetTop, height, narrow }) {
-  const covered = layoutHeight - offsetTop - height;
-  if (covered < keyboardCoverMin) return null;
-  if (narrow) return { bottom: Math.round(covered), maxHeight: Math.round(height) };
-  return { bottom: Math.round(covered + 12), maxHeight: Math.max(0, Math.round(height - 36)) };
+// Where the panel goes while the on-screen keyboard is open. iPhone browsers keep
+// the layout viewport full height and pan the visible area inside it, so the panel
+// follows visualViewport. layoutHeight is documentElement.clientHeight, because
+// window.innerHeight follows the keyboard in some iPhone browsers and not in others.
+// A gap under 150px is a toolbar or a zoom, and the CSS placement stays.
+export function chatViewportBox({ layoutHeight, offsetTop, height, narrow }) {
+  if (layoutHeight - height < keyboardCoverMin) return null;
+  if (narrow) return { top: Math.round(offsetTop), height: Math.round(height) };
+  return {
+    bottom: Math.max(12, Math.round(layoutHeight - offsetTop - height + 12)),
+    maxHeight: Math.max(0, Math.round(height - 36)),
+  };
 }
 
 export function bindChatPanel(root, launcher) {
@@ -356,29 +361,54 @@ export function bindChatPanel(root, launcher) {
     await readStream(response);
   }
 
-  function clearKeyboardShift() {
-    root.style.bottom = "";
-    root.style.maxHeight = "";
-  }
+  let placedBox = "null";
+  let followUntil = 0;
+  let followFrame = 0;
 
-  function placeAboveKeyboard() {
+  function currentBox() {
     const viewport = window.visualViewport;
-    if (root.hidden || !viewport) {
-      clearKeyboardShift();
-      return;
-    }
-    const shift = chatKeyboardShift({
-      layoutHeight: window.innerHeight,
+    if (root.hidden || !viewport) return null;
+    return chatViewportBox({
+      layoutHeight: document.documentElement.clientHeight,
       offsetTop: viewport.offsetTop,
       height: viewport.height,
       narrow: window.matchMedia("(max-width: 719px)").matches,
     });
-    if (!shift) {
-      clearKeyboardShift();
+  }
+
+  function placePanel() {
+    const box = currentBox();
+    const key = JSON.stringify(box);
+    if (key === placedBox) return;
+    const opening = placedBox === "null";
+    placedBox = key;
+    root.style.top = box && "top" in box ? `${box.top}px` : "";
+    root.style.height = box && "height" in box ? `${box.height}px` : "";
+    root.style.bottom = !box ? "" : "top" in box ? "auto" : `${box.bottom}px`;
+    root.style.maxHeight = !box ? "" : "top" in box ? "none" : `${box.maxHeight}px`;
+    if (!box) {
+      delete root.dataset.keyboard;
       return;
     }
-    root.style.bottom = `${shift.bottom}px`;
-    root.style.maxHeight = `${shift.maxHeight}px`;
+    // Small phones step down to a tighter layout until nothing is cut off.
+    for (const level of keyboardLevels) {
+      root.dataset.keyboard = level;
+      if (root.scrollHeight <= root.clientHeight + 1) break;
+    }
+    if (opening) log.scrollTop = log.scrollHeight;
+  }
+
+  // iPhone browsers move the visible area in steps while the keyboard opens and
+  // closes, and some skip the final event, so keep checking for a moment.
+  function followViewport() {
+    followUntil = performance.now() + 800;
+    placePanel();
+    if (followFrame) return;
+    const step = () => {
+      placePanel();
+      followFrame = performance.now() < followUntil ? window.requestAnimationFrame(step) : 0;
+    };
+    followFrame = window.requestAnimationFrame(step);
   }
 
   function openPanel() {
@@ -386,12 +416,12 @@ export function bindChatPanel(root, launcher) {
     launcher.setAttribute("aria-expanded", "true");
     trackChatOpened();
     input.focus();
-    placeAboveKeyboard();
+    followViewport();
   }
 
   function closePanel() {
     root.hidden = true;
-    clearKeyboardShift();
+    placePanel();
     launcher.setAttribute("aria-expanded", "false");
     launcher.focus();
   }
@@ -458,13 +488,12 @@ export function bindChatPanel(root, launcher) {
   });
 
   if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", placeAboveKeyboard);
-    window.visualViewport.addEventListener("scroll", placeAboveKeyboard);
+    window.visualViewport.addEventListener("resize", followViewport);
+    window.visualViewport.addEventListener("scroll", followViewport);
   }
-  input.addEventListener("focus", () => {
-    placeAboveKeyboard();
-    window.requestAnimationFrame(placeAboveKeyboard);
-  });
+  window.addEventListener("resize", followViewport);
+  input.addEventListener("focus", followViewport);
+  input.addEventListener("blur", followViewport);
 
   ensureWidget().catch(() => {});
   openPanel();
