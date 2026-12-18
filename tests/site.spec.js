@@ -4,6 +4,7 @@ import { gunzipSync, inflateSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { newsletterEndpoint } from "../shared/newsletter.js";
+import { chatEndpoint } from "../shared/chat.js";
 import { checkoutEndpoint } from "../pages/home/checkout.js";
 import { workshopInterestForm } from "../pages/workshops/workshops.js";
 import { QUESTIONS, resultForYesCount } from "../pages/prt-survey/score.js";
@@ -17,7 +18,7 @@ const sectionHeadings = [
   "Who it is for",
   "About",
   "Data",
-  "Questions",
+  "Common Questions",
   "Evaluation Call",
 ];
 
@@ -2484,7 +2485,21 @@ test("files live in the documented folders", async () => {
   expect(
     list("shared").map((entry) => entry.name).sort(),
     "shared/ holds only code used by every page",
-  ).toEqual(["footer.js", "form-error.js", "header.js", "menu.js", "newsletter.js", "posthog.js", "promo-banner.js", "tracing.js", "tracking.js"]);
+  ).toEqual([
+    "chat-launcher.js",
+    "chat-panel.js",
+    "chat-session.js",
+    "chat.js",
+    "footer.js",
+    "form-error.js",
+    "header.js",
+    "menu.js",
+    "newsletter.js",
+    "posthog.js",
+    "promo-banner.js",
+    "tracing.js",
+    "tracking.js",
+  ]);
 
   const pageFolders = list("pages");
   expect(pageFolders.filter((entry) => entry.isFile()), "pages/ holds only page folders").toEqual([]);
@@ -2608,5 +2623,649 @@ test.describe("404 on a phone", () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+  });
+});
+
+const chatRoute = `${chatEndpoint}/**`;
+const turnstileRoute = "https://challenges.cloudflare.com/turnstile/v0/api.js*";
+const chatDisclaimer =
+  "Hi, I'm an AI Assistant named Purdy. This chat is for education only and doesn't replace medical care. Please don't share your name, contact details, or private health information.";
+
+function sse(events) {
+  return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+}
+
+function turnstileStub() {
+  return `window.turnstile = {
+    render(element, options) {
+      window.__turnstile = { renders: 1, resets: 0, executes: 0, options };
+      queueMicrotask(() => options.callback("test-token"));
+      return "widget-1";
+    },
+    execute() {
+      window.__turnstile.executes += 1;
+    },
+    reset() {
+      window.__turnstile.resets += 1;
+      const token = "test-token-" + window.__turnstile.resets;
+      queueMicrotask(() => window.__turnstile.options.callback(token));
+    },
+  };`;
+}
+
+async function installTurnstile(page) {
+  await page.route(turnstileRoute, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/javascript",
+      body: turnstileStub(),
+    }),
+  );
+}
+
+async function installChat(page, { enabled = true, status = 200, onChat } = {}) {
+  await page.unroute(chatRoute).catch(() => {});
+  await page.route(chatRoute, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/v1/status") {
+      if (status !== 200) {
+        return route.fulfill({
+          status,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: false, reason: "error", message: "Chat is unavailable." }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ enabled }),
+      });
+    }
+    if (!onChat) {
+      return route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: sse([
+          { type: "delta", text: "Hello" },
+          { type: "done", trace_id: "trace-1", session_token: "sess-1", crisis: false },
+        ]),
+      });
+    }
+    return onChat(route);
+  });
+}
+
+async function showLauncher(page, url = "/") {
+  await page.goto(url);
+  const launcher = page.locator("[data-chat-launcher]");
+  await expect(launcher).toHaveAttribute("data-chat-status", "on");
+  await expect(launcher).toBeVisible();
+  return launcher;
+}
+
+async function openChat(page, url = "/") {
+  const launcher = await showLauncher(page, url);
+  await launcher.click();
+  const panel = page.locator("#chat-panel");
+  await expect(panel).toBeVisible();
+  await expect(page.locator("#chat-input")).toBeFocused();
+  return { launcher, panel };
+}
+
+async function watchChatEvents(page) {
+  await page.waitForFunction(() => window.posthog && typeof window.posthog.capture === "function");
+  await page.evaluate(() => {
+    window.__chatEvents = [];
+    const capture = window.posthog.capture.bind(window.posthog);
+    window.posthog.capture = (name, properties) => {
+      window.__chatEvents.push({ name, properties: properties || {} });
+      return capture(name, properties);
+    };
+    window.posthog.captureTraceFeedback = (traceId, feedback) => {
+      window.__chatTrace = { traceId, feedback };
+    };
+  });
+}
+
+test("blog posts bind chat and the Turnstile site key is set", () => {
+  const key = readFileSync("shared/chat.js", "utf8").match(/TURNSTILE_SITE_KEY = "([^"]+)"/)[1];
+  expect(key).toMatch(/^0x4[A-Za-z0-9_-]{15,}$/);
+  expect(key).not.toContain("SLOT");
+  expect(readFileSync("shared/posthog.js", "utf8")).toContain(
+    "excelsior-chat.john-vajda.workers.dev",
+  );
+  for (const post of posts) {
+    expect(readFileSync(`pages/blog/${post.slug}/page.js`, "utf8"), post.slug).toContain(
+      "bindChat()",
+    );
+  }
+});
+
+test.describe("chat", () => {
+  test.beforeEach(async ({ page }) => {
+    await installTurnstile(page);
+    await installChat(page);
+  });
+
+  test("the launcher is visible on every page when chat is on", async ({ page }) => {
+    for (const { url } of pages) {
+      const launcher = await showLauncher(page, url);
+      await expect(launcher).toHaveAttribute("aria-expanded", "false");
+    }
+  });
+
+  test("the launcher stays hidden when chat is off", async ({ page }) => {
+    await installChat(page, { enabled: false });
+    await page.goto("/");
+    const launcher = page.locator("[data-chat-launcher]");
+    await expect(launcher).toHaveAttribute("data-chat-status", "off");
+    await expect(launcher).toBeHidden();
+  });
+
+  test("the launcher stays hidden when status fails", async ({ page }) => {
+    await installChat(page, { status: 503 });
+    await page.goto("/");
+    const launcher = page.locator("[data-chat-launcher]");
+    await expect(launcher).toHaveAttribute("data-chat-status", "error");
+    await expect(launcher).toBeHidden();
+  });
+
+  test("the session script loads on the first click", async ({ page }) => {
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().includes("chat-session.js")) requests.push(request.url());
+    });
+    const launcher = await showLauncher(page);
+    expect(requests).toEqual([]);
+    await launcher.click();
+    await expect(page.locator("#chat-panel")).toBeVisible();
+    expect(requests.length).toBeGreaterThan(0);
+  });
+
+  test("the keyboard opens the panel and escape closes it", async ({ page }) => {
+    const launcher = await showLauncher(page);
+    await launcher.focus();
+    await page.keyboard.press("Enter");
+    const input = page.locator("#chat-input");
+    await expect(input).toBeFocused();
+    await expect(launcher).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#chat-title")).toHaveText("Ask Purdy");
+    await expect(page.locator("#chat-panel").getByRole("link", { name: "Book a session" })).toHaveCount(0);
+    await expect(page.locator(".chat-disclaimer")).toHaveText(chatDisclaimer);
+    await expect(input).toHaveAttribute("placeholder", "Ask me anything…");
+    // The label stays for screen readers but is not drawn.
+    await expect(page.locator("#chat-panel .chat-label")).toHaveCSS("width", "1px");
+    await expect(page.getByLabel("Your question")).toHaveCount(1);
+    const fieldBox = await input.boundingBox();
+    const sendBox = await page.getByRole("button", { name: "Send" }).boundingBox();
+    expect(sendBox.x).toBeGreaterThanOrEqual(fieldBox.x);
+    expect(sendBox.x + sendBox.width).toBeLessThanOrEqual(fieldBox.x + fieldBox.width + 1);
+    expect(sendBox.y).toBeGreaterThanOrEqual(fieldBox.y);
+    expect(sendBox.y + sendBox.height).toBeLessThanOrEqual(fieldBox.y + fieldBox.height + 1);
+    const closeButton = page.getByRole("button", { name: "Close chat" });
+    await expect(closeButton).not.toHaveText(/Close/);
+    const closeBox = await closeButton.boundingBox();
+    const panelBox = await page.locator("#chat-panel").boundingBox();
+    expect(closeBox.y).toBeLessThan(panelBox.y + 40);
+    expect(closeBox.x + closeBox.width).toBeGreaterThan(panelBox.x + panelBox.width - 40);
+    const typingBorder = await page.locator(".chat-typing").evaluate((el) => getComputedStyle(el).borderTopWidth);
+    expect(typingBorder).toBe("0px");
+
+    await input.press("Shift+Enter");
+    await expect(input).toHaveValue("\n");
+    await expect(page.locator(".chat-user")).toHaveCount(0);
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#chat-panel")).toBeHidden();
+    await expect(launcher).toBeFocused();
+    await expect(launcher).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("Purdy's portrait sits in the upper right", async ({ page }) => {
+    for (const url of ["/", "/pages/my-story/", `/pages/blog/${posts[0].slug}/`]) {
+      const { panel } = await openChat(page, url);
+      const portrait = panel.locator(".chat-portrait");
+      const title = page.locator("#chat-title");
+      await expect(portrait).toBeVisible();
+      await expect(portrait).toHaveAttribute("alt", "Purdy");
+      await expect(portrait).toHaveAttribute("src", /\/images\/purdy_face\.png$/);
+      await expect.poll(() => portrait.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+
+      const titleBox = await title.boundingBox();
+      const faceBox = await portrait.boundingBox();
+      const panelBox = await panel.boundingBox();
+      expect(faceBox.x).toBeGreaterThan(titleBox.x + titleBox.width - 1);
+      expect(faceBox.y).toBeLessThanOrEqual(titleBox.y + 1);
+      expect(faceBox.x + faceBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
+      expect(faceBox.height).toBeGreaterThan(titleBox.height);
+      expect(faceBox.height).toBeLessThan(titleBox.width);
+      await page.keyboard.press("Escape");
+    }
+  });
+
+  test("a reply streams, links stay safe, and the next message uses the session", async ({ page }) => {
+    const posted = [];
+    await installChat(page, {
+      onChat(route) {
+        posted.push(route.request().postDataJSON());
+        const first = posted.length === 1;
+        return route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: sse(
+            first
+              ? [
+                  {
+                    type: "delta",
+                    text: "See [x](https://evil.example) then [book](https://calendar.app.google/",
+                  },
+                  { type: "delta", text: "LhusgHxA3a143yUF6)." },
+                  { type: "done", trace_id: "trace-1", session_token: "sess-1", crisis: false },
+                ]
+              : [
+                  { type: "delta", text: "Again" },
+                  { type: "done", trace_id: "trace-2", session_token: "sess-2", crisis: false },
+                ],
+          ),
+        });
+      },
+    });
+
+    await page.goto("/");
+    await watchChatEvents(page);
+    const launcher = page.locator("[data-chat-launcher]");
+    await expect(launcher).toBeVisible();
+    await launcher.click();
+    await expect(page.locator(".chat-disclaimer")).toHaveText(chatDisclaimer);
+
+    const input = page.locator("#chat-input");
+    await input.fill("What is PRT?");
+    await input.press("Enter");
+    const answer = page.locator(".chat-answer");
+    await expect(answer).toContainText("See [x](https://evil.example) then");
+    const book = answer.getByRole("link", { name: "book" });
+    await expect(book).toHaveAttribute("href", evaluationCall);
+    await expect(book).toHaveAttribute("target", "_blank");
+    await expect(book).toHaveAttribute("rel", /noopener/);
+    await expect(answer.getByRole("link")).toHaveCount(1);
+    await expect(page.locator(".chat-typing")).toBeHidden();
+
+    await input.fill("Thanks");
+    await input.press("Enter");
+    await expect(page.locator(".chat-answer").nth(1)).toHaveText("Again");
+
+    expect(posted[0].turnstile_token).toBe("test-token");
+    expect(posted[0].session_token).toBeUndefined();
+    expect(posted[0].messages).toEqual([{ role: "user", content: "What is PRT?" }]);
+    expect(posted[1].session_token).toBe("sess-1");
+    expect(posted[1].turnstile_token).toBeUndefined();
+    expect(posted[1].messages.at(-1)).toEqual({ role: "user", content: "Thanks" });
+
+    const thumbs = page.locator(".chat-feedback").first();
+    await expect(thumbs.locator("img")).toHaveCount(2);
+    await thumbs.getByRole("button", { name: "Thumbs up" }).click();
+
+    const events = await page.evaluate(() => window.__chatEvents);
+    const chatEvents = events.filter((event) =>
+      ["coaching_agent_opened", "coaching_agent_message_sent", "coaching_agent_feedback"].includes(
+        event.name,
+      ),
+    );
+    expect(chatEvents).toEqual([
+      { name: "coaching_agent_opened", properties: {} },
+      { name: "coaching_agent_message_sent", properties: { turn: 1 } },
+      { name: "coaching_agent_message_sent", properties: { turn: 2 } },
+      {
+        name: "coaching_agent_feedback",
+        properties: { $ai_trace_id: "trace-1", rating: "up" },
+      },
+    ]);
+    for (const event of chatEvents) {
+      expect(JSON.stringify(event)).not.toContain("What is PRT?");
+      expect(JSON.stringify(event)).not.toContain("Thanks");
+    }
+    await expect
+      .poll(() => page.evaluate(() => window.__chatTrace))
+      .toEqual({ traceId: "trace-1", feedback: "up" });
+  });
+
+  test("a 503 shows the offline line and a 429 shows the limit message", async ({ page }) => {
+    let calls = 0;
+    await installChat(page, {
+      onChat(route) {
+        calls += 1;
+        if (calls === 1) {
+          return route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({
+              ok: false,
+              reason: "offline",
+              message: `Chat is offline right now. Book a free call here → ${evaluationCall}`,
+            }),
+          });
+        }
+        return route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: false,
+            reason: "rate_limited",
+            message: "You're sending messages quickly. Try again in a minute.",
+          }),
+        });
+      },
+    });
+
+    await openChat(page);
+    await watchChatEvents(page);
+    const input = page.locator("#chat-input");
+    await input.fill("Hello");
+    await input.press("Enter");
+    const offline = page.locator(".chat-offline");
+    await expect(offline).toHaveText("Chat is offline right now. Book a free call here →");
+    await expect(offline.getByRole("link")).toHaveAttribute("href", evaluationCall);
+    await clickWithoutLeaving(offline.getByRole("link"));
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.__chatEvents.filter((event) => event.name === "discovery_call_clicked"),
+        ),
+      )
+      .toEqual([{ name: "discovery_call_clicked", properties: { placement: "chat" } }]);
+
+    await input.fill("Hello again");
+    await input.press("Enter");
+    await expect(page.locator(".chat-status-line")).toHaveText(
+      "You're sending messages quickly. Try again in a minute.",
+    );
+  });
+
+  test("a failed verification retries once with a new token", async ({ page }) => {
+    const posted = [];
+    await installChat(page, {
+      onChat(route) {
+        posted.push(route.request().postDataJSON());
+        if (posted.length === 1) {
+          return route.fulfill({
+            status: 403,
+            contentType: "application/json",
+            body: JSON.stringify({
+              ok: false,
+              reason: "verification_failed",
+              message: "We could not verify this chat session.",
+            }),
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: sse([
+            { type: "delta", text: "OK" },
+            { type: "done", trace_id: "trace-2", session_token: "sess-2", crisis: false },
+          ]),
+        });
+      },
+    });
+
+    await openChat(page);
+    await page.locator("#chat-input").fill("Hi");
+    await page.locator("#chat-input").press("Enter");
+    await expect(page.locator(".chat-answer")).toHaveText("OK");
+    expect(posted).toHaveLength(2);
+    expect(posted[0].turnstile_token).toBe("test-token");
+    expect(posted[1].turnstile_token).toBe("test-token-1");
+    expect(posted[1].session_token).toBeUndefined();
+    await expect.poll(() => page.evaluate(() => window.__turnstile.resets)).toBe(1);
+  });
+
+  test("chat replies show bold, lists, and paragraphs as readable text, and never as raw HTML", async ({ page }) => {
+    await installChat(page, {
+      onChat: (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: sse([
+            {
+              type: "delta",
+              text: "PRT is **pain education**.\n\n- First point\n- Second point\n\n1. Step one\n2. Step two\n\n<img src=x onerror=alert(1)>",
+            },
+            { type: "done", trace_id: "trace-md", session_token: "sess-md", crisis: false },
+          ]),
+        }),
+    });
+    await openChat(page);
+    await page.locator("#chat-input").fill("What is PRT?");
+    await page.locator("#chat-input").press("Enter");
+    const answer = page.locator(".chat-answer");
+    await expect(answer.locator("strong")).toHaveText("pain education");
+    await expect(answer.locator("ul > li")).toHaveText(["First point", "Second point"]);
+    await expect(answer.locator("ol > li")).toHaveText(["Step one", "Step two"]);
+    await expect(answer).not.toContainText("**");
+    await expect(answer.locator("img")).toHaveCount(0);
+    await expect(answer).toContainText("<img src=x onerror=alert(1)>");
+  });
+
+  test("bare addresses in a reply become links, and only for this site and the booking page", async ({ page }) => {
+    await installChat(page, {
+      onChat: (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: sse([
+            {
+              type: "delta",
+              text: `You can book it here ${evaluationCall}.\n\nGuide: https://excelsior-prt.com/files/5-minute-somatic-tracking-reset.pdf, then see https://evil.example/x and (https://excelsior-prt.com/).`,
+            },
+            { type: "done", trace_id: "trace-links", session_token: "sess-links", crisis: false },
+          ]),
+        }),
+    });
+    await openChat(page);
+    await page.locator("#chat-input").fill("Links?");
+    await page.locator("#chat-input").press("Enter");
+    const answer = page.locator(".chat-answer");
+    const links = answer.getByRole("link");
+    await expect(links).toHaveCount(3);
+    await expect(links.nth(0)).toHaveAttribute("href", evaluationCall);
+    await expect(links.nth(0)).toHaveText(evaluationCall);
+    await expect(links.nth(1)).toHaveAttribute("href", "https://excelsior-prt.com/files/5-minute-somatic-tracking-reset.pdf");
+    await expect(links.nth(2)).toHaveAttribute("href", "https://excelsior-prt.com/");
+    await expect(links.nth(0)).toHaveAttribute("target", "_blank");
+    await expect(links.nth(0)).toHaveAttribute("rel", /noopener/);
+    await expect(answer).toContainText("https://evil.example/x");
+    await expect(answer.locator('a[href*="evil"]')).toHaveCount(0);
+    await expect(answer).toContainText("here https://calendar.app.google/LhusgHxA3a143yUF6.");
+  });
+
+  test("a long reply is trimmed to 1000 characters in history, and a Worker error shows a booking link", async ({ page }) => {
+    const posted = [];
+    await installChat(page, {
+      onChat: (route) => {
+        posted.push(route.request().postDataJSON());
+        if (posted.length === 3) {
+          return route.fulfill({
+            status: 400,
+            contentType: "application/json",
+            body: JSON.stringify({
+              ok: false,
+              reason: "invalid",
+              message: `That message could not be sent. Check it and try again, or book a free call here → ${evaluationCall}`,
+            }),
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: sse([
+            { type: "delta", text: "x".repeat(1500) },
+            { type: "done", trace_id: "trace-long", session_token: "sess-long", crisis: false },
+          ]),
+        });
+      },
+    });
+    await openChat(page);
+    const input = page.locator("#chat-input");
+    await input.fill("First");
+    await input.press("Enter");
+    await expect(page.locator(".chat-answer")).toHaveCount(1);
+    await expect(page.locator(".chat-typing")).toBeHidden();
+    await input.fill("Second");
+    await input.press("Enter");
+    await expect(page.locator(".chat-answer")).toHaveCount(2);
+    await expect(page.locator(".chat-typing")).toBeHidden();
+    expect(posted[1].messages.map((m) => m.content.length)).toEqual([5, 1000, 6]);
+
+    await input.fill("Third");
+    await input.press("Enter");
+    const line = page.locator(".chat-status-line");
+    await expect(line).toContainText("That message could not be sent.");
+    await expect(line).not.toContainText("https://");
+    await expect(line.getByRole("link", { name: /book a free call here/i })).toHaveAttribute("href", evaluationCall);
+    await expect(page.locator(".chat-typing")).toBeHidden();
+
+    await input.fill("Fourth");
+    await input.press("Enter");
+    await expect(page.locator(".chat-answer")).toHaveCount(3);
+    // The unanswered "Third" is not sent again.
+    expect(posted[3].messages.map((m) => m.content.length)).toEqual([5, 1000, 6, 1000, 6]);
+  });
+
+  test("a long reply grows the panel upward and keeps the question box on screen", async ({ page }) => {
+    await installChat(page, {
+      onChat: (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: sse([
+            { type: "delta", text: Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} about chronic pain.`).join("\n\n") },
+            { type: "done", trace_id: "trace-tall", session_token: "sess-tall", crisis: false },
+          ]),
+        }),
+    });
+    await openChat(page);
+    const panel = page.locator("#chat-panel");
+    const before = await panel.evaluate((el) => el.getBoundingClientRect().height);
+    await page.locator("#chat-input").fill("Tell me more");
+    await page.locator("#chat-input").press("Enter");
+    await expect(page.locator(".chat-answer")).toContainText("Paragraph 40");
+    const box = await panel.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box.height).toBeGreaterThan(before);
+    expect(Math.abs(box.height - (viewport.height - 96))).toBeLessThan(8);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
+    await expect(page.locator("#chat-input")).toBeInViewport();
+    const scrolls = await page.locator(".chat-log").evaluate((el) => el.scrollHeight > el.clientHeight + 8);
+    expect(scrolls).toBe(true);
+  });
+
+  test("a Turnstile script that never loads ends in the failure line, not a stuck typing state", async ({ page }) => {
+    await page.unroute(turnstileRoute);
+    await page.route(turnstileRoute, () => {});
+    await page.clock.install();
+    await openChat(page);
+    await page.locator("#chat-input").fill("Hi");
+    await page.locator("#chat-input").press("Enter");
+    await expect(page.locator(".chat-typing")).toBeVisible();
+    await page.clock.fastForward(11000);
+    await expect(page.locator(".chat-offline")).toContainText("Could not send that message.");
+    await expect(page.locator(".chat-typing")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  test("by default chat uses the live Worker and the real Turnstile key", async ({ page }) => {
+    const hosts = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/v1/")) hosts.push(url.origin);
+    });
+    await openChat(page);
+    await page.locator("#chat-input").fill("Hi");
+    await page.locator("#chat-input").press("Enter");
+    await expect(page.locator(".chat-answer")).toHaveText("Hello");
+    const key = await page.evaluate(() => window.__turnstile.options.sitekey);
+    expect(key).toMatch(/^0x4/);
+    expect(new Set(hosts)).toEqual(new Set([chatEndpoint]));
+  });
+
+  test("the local switch sends chat to a Worker on this machine", async ({ page }) => {
+    const local = "http://127.0.0.1:8787";
+    const posted = [];
+    const liveRequests = [];
+    page.on("request", (request) => {
+      if (request.url().startsWith(chatEndpoint)) liveRequests.push(request.url());
+    });
+    await page.addInitScript(() => localStorage.setItem("excelsior-chat-local", "1"));
+    await page.route(`${local}/**`, (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/v1/status") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ enabled: true }),
+        });
+      }
+      posted.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: sse([
+          { type: "delta", text: "Local hello" },
+          { type: "done", trace_id: "trace-local", session_token: "sess-local", crisis: false },
+        ]),
+      });
+    });
+
+    await openChat(page);
+    await page.locator("#chat-input").fill("Hi");
+    await page.locator("#chat-input").press("Enter");
+    await expect(page.locator(".chat-answer")).toHaveText("Local hello");
+    expect(posted).toHaveLength(1);
+    expect(posted[0].turnstile_token).toBe("test-token");
+    const key = await page.evaluate(() => window.__turnstile.options.sitekey);
+    expect(key).toBe("1x00000000000000000000AA");
+    expect(liveRequests).toEqual([]);
+  });
+
+  test("a network failure shows the booking link", async ({ page }) => {
+    await installChat(page, { onChat: (route) => route.abort() });
+    await openChat(page);
+    await page.locator("#chat-input").fill("Hi");
+    await page.locator("#chat-input").press("Enter");
+    const failed = page.locator(".chat-offline");
+    await expect(failed).toContainText("Could not send that message.");
+    await expect(failed.getByRole("link")).toHaveAttribute("href", evaluationCall);
+  });
+});
+
+test.describe("chat on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test.beforeEach(async ({ page }) => {
+    await installTurnstile(page);
+    await installChat(page);
+  });
+
+  test("the open panel does not scroll sideways", async ({ page }) => {
+    await openChat(page);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    const panel = await page.locator("#chat-panel").boundingBox();
+    expect(panel.x).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(390);
+    const faceBox = await page.locator(".chat-portrait").boundingBox();
+    const titleBox = await page.locator("#chat-title").boundingBox();
+    expect(faceBox.x).toBeGreaterThan(titleBox.x + titleBox.width - 1);
+    expect(faceBox.x + faceBox.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+  });
+
+  test("the open panel has no serious access issues", async ({ page }) => {
+    await openChat(page);
+    const results = await new AxeBuilder({ page }).include("#chat-panel").analyze();
+    const blocking = seriousViolations(results);
+    expect(blocking, formatViolations(blocking)).toEqual([]);
   });
 });

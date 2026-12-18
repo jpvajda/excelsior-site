@@ -4,6 +4,7 @@ import { Footer } from "../../shared/footer.js";
 import { bindMenu } from "../../shared/menu.js";
 import { bindTracking } from "../../shared/tracking.js";
 import { bindNewsletter } from "../../shared/newsletter.js";
+import { bindChat } from "../../shared/chat.js";
 import { Survey } from "./survey.js";
 import { bindSurvey } from "./bind-survey.js";
 
@@ -19,4 +20,5 @@ app.innerHTML = [
 bindMenu();
 bindTracking();
 bindNewsletter();
+bindChat();
 bindSurvey();

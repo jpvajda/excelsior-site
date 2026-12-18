@@ -97,6 +97,10 @@ The footer newsletter form posts to the Cloudflare Worker in `worker/`.
 
 The option cards post to the Cloudflare Worker in `checkout/`. The Stripe secret key is a Worker secret and is not in source. The Starter card has no Buy button. A coupon code is provided after the Evaluation Call.
 
+## Chat
+
+The Ask Purdy chat widget's backend lives in the private `excelsior-site-agent` repo. It stays hidden until that Worker reports it is on. To try it from this machine, see "Try the chat locally" in `AGENTS.md`.
+
 ## Instrumentation
 
 [PostHog](https://posthog.com) records visits, clicks, metrics, logs, traces, and exceptions. The browser snippet is `shared/posthog.js`, loaded from each HTML page. Worker metrics, logs, and traces are sent from `worker/` and `checkout/`. They show up only after that Worker is deployed. Pushing the site does not update them.

@@ -4,6 +4,7 @@ import { Footer } from "../../shared/footer.js";
 import { bindMenu } from "../../shared/menu.js";
 import { bindTracking } from "../../shared/tracking.js";
 import { bindNewsletter } from "../../shared/newsletter.js";
+import { bindChat } from "../../shared/chat.js";
 import { bindCheckout } from "./checkout.js";
 import { bindPromoVideo } from "./promo-video.js";
 import { Hero } from "./hero.js";
@@ -38,5 +39,6 @@ app.innerHTML = [
 bindMenu();
 bindTracking();
 bindNewsletter();
+bindChat();
 bindCheckout();
 bindPromoVideo();
