@@ -56,6 +56,8 @@ checkout/                   Stripe Checkout Worker. Holds no API key. Deploy fro
 css/style.css               the only stylesheet
 images/                     every image the site shows
 tests/                      Playwright checks
+.github/workflows/notify-agent.yml
+                            on a content push to main, tells excelsior-site-agent to sync knowledge
 ```
 
 Words: a **page** is a folder in `pages/` with an address. A **section** is one markup file inside a page.
@@ -248,6 +250,8 @@ After adding or editing a post:
 3. Add or update a visitor test in `tests/` when list or post behavior changes in a way the existing checks do not cover.
 
 Do not hand-edit generated `body.js`, post `index.html` / `page.js`, `posts-data.js`, or the blog lines in `llms.txt` / `llms-full.txt` — change the markdown and rebuild.
+
+A push to `main` that changes `content/blog/` or `llms-full.txt` runs `.github/workflows/notify-agent.yml`. That workflow mints a one-hour token from the GitHub App `excelsior-site-agent-sync`, scoped to `excelsior-site-agent` with Contents write, and sends `site-content-updated`. The agent repo then opens a pull request to refresh the chat knowledge. `SYNC_APP_CLIENT_ID` and `SYNC_APP_PRIVATE_KEY` are GitHub Actions secrets on this repo. They are the same App credentials the agent repo uses. Do not put the private key in the repo, and do not create a personal access token for this dispatch. If either secret is empty, the workflow skips the dispatch. The App stays installed only on `excelsior-site-agent`.
 
 ## Scope
 
