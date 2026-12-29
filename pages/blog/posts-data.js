@@ -4,7 +4,7 @@ export const posts = [
     "slug": "car-alarm-neuroplastic-pain",
     "title": "What a Car Alarm Teaches Us About Neuroplastic Pain",
     "date": "2026-12-28",
-    "summary": "A car alarm on Christmas night shows how neuroplastic pain can be real and loud without meaning danger. Learn to hear the alarm with less fear."
+    "summary": "A car alarm on Christmas night shows how neuroplastic pain can be real and loud without meaning danger."
   },
   {
     "slug": "eaet-and-pain-reprocessing-therapy",
